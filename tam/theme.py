@@ -51,7 +51,7 @@ h1, h2, h3, h4 {{ color: {NAVY}; letter-spacing: -0.01em; }}
        box-shadow: 0 2px 8px rgba(5,48,77,0.04); }}
 .kpi.main {{ background: {MINT}; border-color: {AQUA}; }}
 .kpi .lab {{ color: #4A6272; font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 600; }}
-.kpi .val {{ color: {TEAL}; font-size: 1.5rem; white-space: nowrap; font-weight: 700; line-height: 1.25; margin-top: 2px; }}
+.kpi .val {{ color: {TEAL}; font-size: 1.35rem; white-space: nowrap; font-weight: 700; line-height: 1.25; margin-top: 2px; }}
 .kpi .sub {{ color: #5F6B6D; font-size: 0.8rem; }}
 .card {{ background: #fff; border: 1px solid #E1ECEA; border-radius: 14px; padding: 14px 18px; margin-bottom: 10px; }}
 .flag {{ border-left: 4px solid; padding: 6px 10px; margin: 4px 0; border-radius: 6px; font-size: 0.86rem; background: #fff; }}
@@ -62,6 +62,16 @@ h1, h2, h3, h4 {{ color: {NAVY}; letter-spacing: -0.01em; }}
 .stTabs [aria-selected="true"] {{ background: {MINT}; color: {TEAL}; font-weight: 600; }}
 div.stButton > button, div.stDownloadButton > button {{ border-radius: 10px; font-weight: 600; }}
 section[data-testid="stSidebar"] {{ background: #F7FBFA; border-right: 1px solid #E1ECEA; }}
+.steptitle {{ font-weight: 700; color: {NAVY}; font-size: 1.05rem; margin-bottom: 4px; display: flex; align-items: center; gap: 8px; }}
+.steptitle .num {{ background: {TEAL}; color: #fff; width: 24px; height: 24px; border-radius: 50%; display: inline-flex;
+                  align-items: center; justify-content: center; font-size: 0.8rem; }}
+.hero {{ background: {MINT}; border: 1px solid {AQUA}; border-radius: 16px; padding: 16px 22px; }}
+.hero .big {{ color: {TEAL}; font-size: 2.6rem; font-weight: 800; line-height: 1.1; margin-top: 6px; }}
+.hero .big span {{ font-size: 1.05rem; font-weight: 600; color: #4A6272; }}
+.hero .sentence {{ color: {NAVY}; font-size: 0.98rem; margin-top: 6px; }}
+.tabintro {{ background: #fff; border-left: 4px solid {AQUA}; border-radius: 8px; padding: 8px 14px; margin: 6px 0 14px; color: {NAVY}; }}
+.step {{ background: #fff; border-left: 4px solid {AQUA}; border-radius: 8px; padding: 8px 14px; margin: 4px 0 14px; }}
+.ctl {{ margin-bottom: -6px; }}
 .small {{ font-size: 0.8rem; color: #5F6B6D; }}
 .formula {{ background: #fff; border: 1px dashed {AQUA}; border-radius: 12px; padding: 6px 12px; }}
 </style>

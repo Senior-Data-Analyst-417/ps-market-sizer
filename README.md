@@ -14,17 +14,18 @@ Built for the Prism Sprint hackathon by Preferred Square.
 
 ## 1. Using the app (user guide)
 
+The page reads top to bottom. There is no side menu.
+
 | Step | Where | What you do |
 |---|---|---|
-| 1 | Sidebar → **Ask your question** | Type a question in plain English and click **Interpret with AI**. The app picks the market and customer segments. |
-| 2 | Sidebar → **Check the setup** | Confirm the service, geography and segments. Base year, currency and units are shown. |
-| 3 | **Overview** tab | See the TAM, its realistic range, the top-down cross-check, SAM/SOM, the formula and every data gap. |
-| 4 | **Assumptions** tab | Move any slider or type any number. The TAM updates at once. Pink **Missing** inputs need a value. |
-| 5 | **Sensitivity** tab | See which inputs move the TAM most (tornado), the simulated range (P10–P90), scenarios and the two-method comparison. |
-| 6 | **Sources & audit** tab | Check every source link and date, the evidence type of every input, and the step-by-step arithmetic. |
-| 7 | **AI Analyst** tab | **Explain this TAM**, **Challenge my TAM** (investor-style critique), ask what-if questions in chat, or **Draft a new market**. |
-| 8 | **Quick calculator** tab | Get a fast TAM for any market: accounts × contract value × share that needs the service. |
-| 9 | **Export** tab | Download the Excel model (live formulas), a one-page PDF, the JSON market pack, or a knowledge file for a Copilot Studio agent. |
+| 1 | **Your market** box | Type a question in plain English and click **Find my market**, or pick the market and customer types yourself. |
+| 2 | **The answer** box | Read the TAM in one sentence with its likely range. Download the PDF or Excel from the buttons beside it. |
+| 3 | **① How it adds up** | See the TAM by customer type, how sure the estimate is, the formula line by line, and the data gaps. |
+| 4 | **② Test assumptions** | Fill in any missing data, then move the 4 biggest levers. The answer at the top updates at once. |
+| 5 | **③ Evidence & sources** | Open every source link, see the evidence label of every input, and read the arithmetic step by step. |
+| 6 | **④ AI analyst** | Get a simple explanation, an investor-style challenge, what-if answers in chat, or a draft of a new market. |
+| 7 | **⑤ All downloads** | Get the Excel model, PDF, JSON market pack, or a Teams agent knowledge file. |
+| – | **Quick estimate** switch, at the top | Get a 30-second TAM for any market: accounts × contract value. |
 
 **Evidence labels:** **Sourced** (public statistic with link and date) · **Derived** (arithmetic on sourced figures) · **Proxy** (a stand-in from another market) · **Assumption** (judgement; change it) · **Missing** (no value yet) · **Your input** (you changed it).
 
