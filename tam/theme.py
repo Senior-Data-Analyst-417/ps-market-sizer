@@ -72,6 +72,21 @@ section[data-testid="stSidebar"] {{ background: #F7FBFA; border-right: 1px solid
 .tabintro {{ background: #fff; border-left: 4px solid {AQUA}; border-radius: 8px; padding: 8px 14px; margin: 6px 0 14px; color: {NAVY}; }}
 .step {{ background: #fff; border-left: 4px solid {AQUA}; border-radius: 8px; padding: 8px 14px; margin: 4px 0 14px; }}
 .ctl {{ margin-bottom: -6px; }}
+.crumb {{ color: #4A6272; font-size: 0.88rem; margin: -4px 0 10px; }}
+.strip {{ background: {MINT}; border: 1px solid {AQUA}; border-radius: 12px; padding: 10px 16px; margin-bottom: 14px; color: {NAVY}; }}
+.strip b {{ color: {TEAL}; font-size: 1.15rem; }}
+.strip .lab {{ font-size: 0.75rem; font-weight: 700; letter-spacing: 0.05em; color: #4A6272; }}
+.strip .sep {{ color: #A4B8C4; margin: 0 8px; }}
+.steps {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 14px; }}
+.steps .s {{ background: #fff; border: 1px solid #E1ECEA; border-radius: 14px; padding: 12px 16px; color: {NAVY}; }}
+.steps .num {{ background: {TEAL}; color: #fff; width: 22px; height: 22px; border-radius: 50%; display: inline-flex;
+              align-items: center; justify-content: center; font-size: 0.75rem; margin-right: 8px; }}
+.side-card {{ background: #fff; border: 1px solid {AQUA}; border-radius: 12px; padding: 10px 12px; margin-top: 8px; }}
+.side-card .lab {{ font-size: 0.7rem; font-weight: 700; letter-spacing: 0.05em; color: #4A6272; text-transform: uppercase; }}
+.side-card .mk {{ font-size: 0.82rem; color: {NAVY}; margin: 2px 0 4px; }}
+.side-card .tam {{ font-size: 1.4rem; font-weight: 800; color: {TEAL}; }}
+.side-card .tam span {{ font-size: 0.8rem; font-weight: 500; color: #4A6272; }}
+[data-testid="stSidebarNav"] a span {{ font-size: 0.95rem; }}
 .small {{ font-size: 0.8rem; color: #5F6B6D; }}
 .formula {{ background: #fff; border: 1px dashed {AQUA}; border-radius: 12px; padding: 6px 12px; }}
 </style>

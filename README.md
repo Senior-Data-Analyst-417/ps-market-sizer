@@ -14,18 +14,19 @@ Built for the Prism Sprint hackathon by Preferred Square.
 
 ## 1. Using the app (user guide)
 
-The page reads top to bottom. There is no side menu.
+A navigation panel on the left groups the pages. A card under it always shows the current market and its TAM.
 
-| Step | Where | What you do |
-|---|---|---|
-| 1 | **Your market** box | Type a question in plain English and click **Find my market**, or pick the market and customer types yourself. |
-| 2 | **The answer** box | Read the TAM in one sentence with its likely range. Download the PDF or Excel from the buttons beside it. |
-| 3 | **① How it adds up** | See the TAM by customer type, how sure the estimate is, the formula line by line, and the data gaps. |
-| 4 | **② Test assumptions** | Fill in any missing data, then move the 4 biggest levers. The answer at the top updates at once. |
-| 5 | **③ Evidence & sources** | Open every source link, see the evidence label of every input, and read the arithmetic step by step. |
-| 6 | **④ AI analyst** | Get a simple explanation, an investor-style challenge, what-if answers in chat, or a draft of a new market. |
-| 7 | **⑤ All downloads** | Get the Excel model, PDF, JSON market pack, or a Teams agent knowledge file. |
-| – | **Quick estimate** switch, at the top | Get a 30-second TAM for any market: accounts × contract value. |
+| Page | What you do |
+|---|---|
+| 🏠 **Start here** | Ask a question in plain English, or pick a ready-made market and customer types. |
+| 📊 **The answer** | Read the TAM in one sentence with its likely range, how it adds up, and any data gaps. Download the PDF or Excel. |
+| 🎚️ **Test assumptions** | Fill in missing data, then move the 4 biggest levers. The answer updates at once. |
+| 🔍 **Evidence & sources** | Open every source link, see each input's evidence label, and read the arithmetic. |
+| 🤖 **AI analyst** | Get a simple explanation or an investor-style challenge, or ask what-if questions in chat. |
+| 🌐 **Live AI research** | Size a market with no ready-made data (e.g. tea biscuits in India) from live World Bank, Wikipedia or web data. |
+| 🧮 **Quick calculator** | Get a 30-second TAM for any market: accounts × contract value. |
+| ⬇️ **Downloads** | Get the Excel model, PDF, JSON market pack, or a Teams agent knowledge file. |
+| ❓ **Help & settings** | Read how it works and what the labels mean, and test the AI connection. |
 
 **Evidence labels:** **Sourced** (public statistic with link and date) · **Derived** (arithmetic on sourced figures) · **Proxy** (a stand-in from another market) · **Assumption** (judgement; change it) · **Missing** (no value yet) · **Your input** (you changed it).
 
@@ -72,6 +73,14 @@ The app tries the providers in this order and uses the first one that answers. I
 | 3 | Groq | `GROQ_API_KEY` | free tier |
 | 4 | Google Gemini | `GEMINI_API_KEY` | free tier |
 | 5 | Offline rules | none | free |
+
+**Live research** uses the World Bank API and Wikipedia, which need no key. For whole-web search, add a free `TAVILY_API_KEY`.
+
+A researched number is labelled *Sourced* only if both of these hold:
+- the AI quotes the sentence it came from, and
+- the app finds that exact sentence, with that number, in the page it fetched.
+
+Anything else is labelled an *Assumption*.
 
 Model names can be changed with `GITHUB_MODEL`, `GROQ_MODEL`, `GEMINI_MODEL` and `CUSTOM_AI_MODEL`.
 

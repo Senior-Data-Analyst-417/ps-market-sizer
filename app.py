@@ -1,8 +1,13 @@
 """PS Market Sizer: Streamlit app.  Run:  streamlit run app.py
 
-Layout (top to bottom, no sidebar):
-    header -> mode switch -> "Your market" setup card -> the answer in one sentence
-    -> five numbered tabs: Answer, Test assumptions, Evidence, AI analyst, Downloads
+Pages (left navigation panel):
+    Size a market:  Start here · The answer · Test assumptions · Evidence & sources
+    AI:             AI analyst · Live AI research
+    Tools:          Quick calculator · Downloads
+    Help:           Help & settings
+
+State lives in plain session keys (pack_id, seg_sel, overrides...). Widgets are re-filled from
+those keys on every run and write back through callbacks, so pages never get out of sync.
 """
 from __future__ import annotations
 
@@ -13,18 +18,18 @@ import pandas as pd
 import plotly.graph_objects as go
 import streamlit as st
 
-from tam import ai, engine, exports
+from tam import ai, engine, exports, research
 from tam import theme as T
 from tam.packs import catalogue, load_all, validate
 
 st.set_page_config(page_title="PS Market Sizer", page_icon="assets/ps_mark.png", layout="wide",
-                   initial_sidebar_state="collapsed")
+                   initial_sidebar_state="expanded")
 st.markdown(T.CSS, unsafe_allow_html=True)
 money = ai.fmt_money
 EXAMPLES = [
     "What is the annual TAM for outsourced financial modelling for US private equity firms in 2025?",
+    "Annual TAM of tea biscuits in India",
     "How big is the market for outsourced valuations for UK asset managers?",
-    "TAM for financial modelling support to Saudi capital market institutions",
 ]
 
 
@@ -35,156 +40,33 @@ def _packs() -> dict:
 
 
 ss = st.session_state
-ss.setdefault("custom_packs", {})        # packs drafted in this session
-ss.setdefault("overrides", {})           # {pack_id: {path: value}}
-ss.setdefault("chat", {})                # {pack_id: [messages]}
-ss.setdefault("ai_out", {})              # {pack_id: {"explain": (text, provider, fingerprint), ...}}
-ss.setdefault("pending", None)           # actions to apply before widgets render
-ss.setdefault("parsed", None)
-ss.setdefault("mode", "Full market model")
-
+for k_, v_ in (("custom_packs", {}), ("overrides", {}), ("chat", {}), ("ai_out", {}), ("parsed", None),
+               ("seg_sel", {}), ("research", None), ("research_req", None), ("ai_test", None),
+               ("qc", {"acc": 5000.0, "acv": 50000.0, "addr": 40.0, "serv": 60.0, "obt": 5.0})):
+    ss.setdefault(k_, v_)
 PACKS = {**_packs(), **ss.custom_packs}
 ss.setdefault("pack_id", "fin-modelling-usa")
 if ss.pack_id not in PACKS:
     ss.pack_id = "fin-modelling-usa"
 
 
-def wkey(pid, path):
-    return f"w|{pid}|{path}"
+def set_market(pid: str, segments: list[str] | None = None):
+    ss.pack_id = pid
+    names = [s["name"] for s in PACKS[pid]["segments"]]
+    ss.seg_sel[pid] = [s for s in (segments or names) if s in names] or names
 
 
 def to_widget(d: dict, v):
-    """Engine value -> widget value (shares shown as whole percents)."""
     if v is None:
         return 0.0
-    return round(v * 100, 1) if d.get("unit") == "share" else float(v)
+    return round(v * 100, 2) if d.get("unit") == "share" else float(v)
 
 
 def from_widget(d: dict, v):
     return v / 100 if d.get("unit") == "share" else float(v)
 
 
-# apply pending AI actions / resets / question results BEFORE any widget is drawn
-if ss.pending:
-    pid_, kind, payload = ss.pending
-    if kind == "reset":
-        for k_ in [k_ for k_ in ss if str(k_).startswith(f"w|{pid_}|")]:
-            del ss[k_]
-        ss.overrides[pid_] = {}
-    elif kind == "set":
-        defs_ = engine.flatten_inputs(PACKS[pid_])
-        ov_ = ss.overrides.setdefault(pid_, {})
-        for a in payload:
-            ov_[a["path"]] = a["value"]
-            ss[wkey(pid_, a["path"])] = to_widget(defs_[a["path"]], a["value"])
-    elif kind == "market":
-        ss.pack_id = pid_
-        ss["market_select"] = pid_
-        ss[f"segs|{pid_}"] = payload
-    ss.pending = None
-
-# =========================================================================== header
-status = ai.status()
-dot = T.AQUA if status["online"] else "#F4D25A"
-st.markdown(f"""
-<div class="ps-band"><div class="left">
-  <img src="data:image/png;base64,{T.img_b64('ps_logo_on_teal.png')}" height="46"/>
-  <div class="divider"></div>
-  <div><div class="title">Market Sizer</div><div class="sub">TAM estimates you can trace, test and defend</div></div>
-</div>
-<div class="ps-chip"><span class="dot" style="background:{dot}"></span>AI: {status['provider']}</div></div>
-""", unsafe_allow_html=True)
-
-mode = st.segmented_control("What do you need?", ["Full market model", "Quick estimate"], key="mode",
-                            label_visibility="collapsed") or "Full market model"
-
-
-def plot_layout(fig, h=340):
-    fig.update_layout(height=h, margin=dict(l=10, r=20, t=30, b=10), plot_bgcolor="white", paper_bgcolor="rgba(0,0,0,0)",
-                      font=dict(color=T.NAVY, size=12), showlegend=False)
-    fig.update_xaxes(gridcolor="#EEF3F2", zeroline=False)
-    fig.update_yaxes(gridcolor="#EEF3F2")
-    return fig
-
-
-# =========================================================================== quick estimate mode
-if mode == "Quick estimate":
-    st.markdown("<div class='step'>A first answer in 30 seconds for <b>any</b> market: accounts × yearly contract value. "
-                "Use the full market model for anything you will present.</div>", unsafe_allow_html=True)
-    for k_, v_ in (("qc_acc", 5000.0), ("qc_acv", 50000.0), ("qc_addr", 40.0), ("qc_serv", 60.0), ("qc_obt", 5.0)):
-        ss.setdefault(k_, v_)
-    qc1, qc2 = st.columns([1, 1.2], gap="large")
-    with qc1, st.container(border=True):
-        acc = st.number_input("1. How many target accounts are there?", min_value=0.0, step=100.0, key="qc_acc", format="%.0f")
-        acv = st.number_input("2. What would one account pay per year (USD)?", min_value=0.0, step=1000.0, key="qc_acv", format="%.0f")
-        addr = st.slider("3. What share of them need the service?", 0.0, 100.0, step=1.0, format="%.0f%%", key="qc_addr")
-        serv = st.slider("4. What share can you serve today? (SAM)", 0.0, 100.0, step=5.0, format="%.0f%%", key="qc_serv")
-        obt = st.slider("5. What share can you win in 3 years? (SOM)", 0.0, 50.0, step=1.0, format="%.0f%%", key="qc_obt")
-    q_tam = acc * addr / 100 * acv
-    q_sam, q_som = q_tam * serv / 100, q_tam * serv / 100 * obt / 100
-    with qc2:
-        cc = st.columns(3)
-        for col, (lab, val) in zip(cc, (("TAM", q_tam), ("SAM", q_sam), ("SOM", q_som))):
-            col.markdown(f"<div class='kpi {'main' if lab == 'TAM' else ''}'><div class='lab'>{lab}</div>"
-                         f"<div class='val'>{money(val)}</div></div>", unsafe_allow_html=True)
-        fig = go.Figure(go.Funnel(y=["TAM", "SAM", "SOM"], x=[q_tam, q_sam, q_som], marker_color=[T.TEAL, T.AQUA, T.NAVY],
-                                  texttemplate="%{y}: %{customdata}", customdata=[money(q_tam), money(q_sam), money(q_som)]))
-        st.plotly_chart(plot_layout(fig, 260), width="stretch")
-        st.caption(f"TAM = {acc:,.0f} accounts × {addr:.0f}% × {money(acv)} = {money(q_tam)}. "
-                   "These are your own inputs: call them assumptions if you share the result.")
-    st.stop()
-
-# =========================================================================== STEP 1: your market
-with st.container(border=True):
-    st.markdown("<div class='steptitle'><span class='num'>1</span>Your market</div>", unsafe_allow_html=True)
-    c_q, c_m, c_s = st.columns([2.3, 1.3, 1.7], gap="medium")
-    with c_q:
-        with st.form("ask", border=False):
-            q = st.text_input("Ask in plain English (AI picks the market for you)",
-                              placeholder=EXAMPLES[0])
-            go_ = st.form_submit_button("✦ Find my market", type="primary")
-        if go_:
-            if not q.strip():
-                st.warning("Type a question first, or pick the market on the right.")
-            else:
-                with st.spinner("Reading your question..."):
-                    parsed = ai.parse_question(q, catalogue(PACKS))
-                ss.parsed = parsed
-                ss.pending = (parsed["pack_id"], "market", parsed["segments"])
-                st.rerun()
-    ids = list(PACKS)
-    if ss.get("market_select") not in ids:
-        ss["market_select"] = ss.pack_id
-    with c_m:
-        ss.pack_id = st.selectbox("…or pick the market", ids, key="market_select",
-                                  format_func=lambda i: f"{PACKS[i]['geography']} · {PACKS[i]['service'].split(' services')[0]}")
-    pack_full = PACKS[ss.pack_id]
-    seg_names = [s["name"] for s in pack_full["segments"]]
-    sk = f"segs|{ss.pack_id}"
-    if sk not in ss or not set(ss[sk]) <= set(seg_names):
-        ss[sk] = seg_names
-    with c_s:
-        chosen = st.multiselect("Customer types to include", seg_names, key=sk,
-                                help="Leave all selected for the whole market. Remove any you don't serve.")
-    if ss.parsed:
-        p_ = ss.parsed
-        note = "" if p_.get("service_match", True) else \
-            " ⚠ This may be a different service: use <b>AI analyst → Draft a new market</b> to build one."
-        st.markdown(f"<div class='small'>✦ <b>AI understood:</b> {p_['geography']}, {len(p_['segments'])} customer type(s). "
-                    f"{p_.get('reasoning', '')} <i>({p_['provider']})</i>{note}</div>", unsafe_allow_html=True)
-
-# active pack = chosen segments only (none chosen = all, with a notice)
-pid = ss.pack_id
-pack = deepcopy(pack_full)
-if not chosen:
-    st.info("No customer types selected, so the whole market is shown. Pick customer types above to narrow it.")
-    chosen = seg_names
-pack["segments"] = [s for s in pack_full["segments"] if s["name"] in chosen]
-valid_paths = set(engine.flatten_inputs(pack))
-overrides = {k: v for k, v in ss.overrides.get(pid, {}).items() if k in valid_paths}
-subset = len(pack["segments"]) < len(pack_full["segments"])
-
-
+# =========================================================================== the model (computed once per run)
 @st.cache_data(show_spinner=False)
 def _mc(pack_json: str, ov_json: str):
     return engine.monte_carlo(json.loads(pack_json), json.loads(ov_json))
@@ -201,87 +83,196 @@ def _export(kind: str, pack_json: str, ov_json: str):
     return exports.to_agent_markdown(p_, o_, m_)
 
 
-res = engine.run(pack, overrides)
-if subset and res["top_down"]["available"]:
-    # the labour-pool method sizes the whole market, so it cannot check a subset of customer types
-    res["top_down"] = {"available": False, "tam": None, "ftes": None, "missing": ["all customer types selected"]}
-    res["method_gap"] = None
-PJ, OJ = json.dumps(pack, sort_keys=True), json.dumps(overrides, sort_keys=True)
-mc = _mc(PJ, OJ)
-torn = engine.tornado(pack, overrides)
-flg = engine.flags(pack, overrides)
-conf = engine.confidence(pack, overrides)
-cur = pack["currency"]
-bu, td, sm = res["bottom_up"], res["top_down"], res["sam_som"]
-n_missing = sum(1 for f in flg if f["level"] == "missing")
-fname = f"TAM_{pack['geography'].replace(' ', '_')}_{pack['base_year']}"
+def build_model() -> dict:
+    pid = ss.pack_id
+    full = PACKS[pid]
+    names = [s["name"] for s in full["segments"]]
+    chosen = [n for n in ss.seg_sel.get(pid, names) if n in names] or names
+    pack = deepcopy(full)
+    pack["segments"] = [s for s in full["segments"] if s["name"] in chosen]
+    valid = set(engine.flatten_inputs(pack))
+    overrides = {k: v for k, v in ss.overrides.get(pid, {}).items() if k in valid}
+    subset = len(pack["segments"]) < len(full["segments"])
+    res = engine.run(pack, overrides)
+    if subset and res["top_down"]["available"]:
+        res["top_down"] = {"available": False, "tam": None, "ftes": None, "missing": ["all customer types selected"]}
+        res["method_gap"] = None
+    PJ, OJ = json.dumps(pack, sort_keys=True), json.dumps(overrides, sort_keys=True)
+    flg = engine.flags(pack, overrides)
+    return {"pid": pid, "full": full, "pack": pack, "overrides": overrides, "subset": subset, "res": res,
+            "PJ": PJ, "OJ": OJ, "mc": _mc(PJ, OJ), "torn": engine.tornado(pack, overrides), "flg": flg,
+            "conf": engine.confidence(pack, overrides), "cur": pack["currency"],
+            "n_missing": sum(1 for f in flg if f["level"] == "missing"),
+            "fname": f"TAM_{pack['geography'].replace(' ', '_')}_{pack['base_year']}",
+            "unit": pack.get("unit_name", "FTE"), "buyer": pack.get("buyer_name", "firms")}
 
-# =========================================================================== STEP 2: the answer in one sentence
-who = "all customer types" if not subset else ", ".join(s["name"].split(" (")[0].lower() for s in pack["segments"])
-hero_l, hero_r = st.columns([3, 1], gap="medium")
-with hero_l:
-    st.markdown(f"""<div class='hero'>
-<div class='steptitle'><span class='num'>2</span>The answer</div>
-<div class='big'>{money(bu['tam'], cur)} <span>per year</span></div>
-<div class='sentence'>Estimated total addressable market for <b>{pack['service'].lower()}</b> in <b>{pack['geography']}</b>
-({pack['base_year']}, {who}). Most likely between <b>{money(mc['p10'], cur)}</b> and <b>{money(mc['p90'], cur)}</b>.</div>
+
+M = build_model()
+status = ai.status()
+
+
+# =========================================================================== shared pieces
+def header(title: str, intro: str = ""):
+    dot = T.AQUA if status["online"] else "#F4D25A"
+    st.markdown(f"""
+<div class="ps-band"><div class="left">
+  <img src="data:image/png;base64,{T.img_b64('ps_logo_on_teal.png')}" height="42"/>
+  <div class="divider"></div>
+  <div><div class="title">{title}</div><div class="sub">{intro}</div></div>
+</div>
+<div class="ps-chip"><span class="dot" style="background:{dot}"></span>AI: {status['provider']}</div></div>
+""", unsafe_allow_html=True)
+
+
+def plot_layout(fig, h=340):
+    fig.update_layout(height=h, margin=dict(l=10, r=20, t=30, b=10), plot_bgcolor="white", paper_bgcolor="rgba(0,0,0,0)",
+                      font=dict(color=T.NAVY, size=12), showlegend=False)
+    fig.update_xaxes(gridcolor="#EEF3F2", zeroline=False)
+    fig.update_yaxes(gridcolor="#EEF3F2")
+    return fig
+
+
+def market_line():
+    p = M["pack"]
+    who = "all customer types" if not M["subset"] else f"{len(p['segments'])} of {len(M['full']['segments'])} customer types"
+    st.markdown(f"<div class='crumb'>Market: <b>{p['service']}</b> · <b>{p['geography']}</b> · {p['base_year']} · {who} "
+                f"&nbsp;<span class='small'>(change it on <b>Start here</b>)</span></div>", unsafe_allow_html=True)
+
+
+def answer_strip():
+    """Compact live answer shown at the top of working pages."""
+    bu, mc, cur = M["res"]["bottom_up"], M["mc"], M["cur"]
+    st.markdown(f"<div class='strip'><span class='lab'>TAM</span> <b>{money(bu['tam'], cur)}</b>/yr "
+                f"<span class='sep'>|</span> likely {money(mc['p10'], cur)}–{money(mc['p90'], cur)} "
+                f"<span class='sep'>|</span> SAM {money(M['res']['sam_som']['sam'], cur)} "
+                f"<span class='sep'>|</span> SOM {money(M['res']['sam_som']['som'], cur)} "
+                f"<span class='sep'>|</span> confidence {M['conf']['grade']}"
+                + (f" <span class='sep'>|</span> <span style='color:{T.PINK}'><b>{M['n_missing']} missing</b></span>" if M["n_missing"] else "")
+                + "</div>", unsafe_allow_html=True)
+
+
+def next_step(page, label):
+    st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
+    st.page_link(page, label=label, icon="➡️")
+
+
+# =========================================================================== PAGE: Start here
+def page_start():
+    header("Market Sizer", "Size any market in three steps: ask, read the answer, test it")
+    st.markdown("""<div class='steps'>
+<div class='s'><span class='num'>1</span><b>Ask</b><br/><span class='small'>Type your question, or pick a ready-made market below.</span></div>
+<div class='s'><span class='num'>2</span><b>Read the answer</b><br/><span class='small'>One number, its range, and where every input comes from.</span></div>
+<div class='s'><span class='num'>3</span><b>Test and download</b><br/><span class='small'>Move the sliders, challenge it with AI, export Excel or PDF.</span></div>
 </div>""", unsafe_allow_html=True)
-with hero_r:
-    st.markdown("<div style='height:6px'></div>", unsafe_allow_html=True)
-    st.download_button("⬇ One-page PDF", _export("pdf", PJ, OJ), f"{fname}.pdf", "application/pdf", width="stretch", type="primary")
-    st.download_button("⬇ Excel model", _export("xlsx", PJ, OJ), f"{fname}.xlsx",
-                       "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch")
-    if st.button("↺ Reset my changes", width="stretch", disabled=not overrides):
-        ss.pending = (pid, "reset", None)
-        st.rerun()
 
-gap_txt = (f"{res['method_gap']:+.0%} vs the main estimate" if res["method_gap"] is not None
-           else "select all customer types to compare" if subset else "not available: data missing")
-k = st.columns(4)
-cards = [
-    ("Cross-check (2nd method)", money(td["tam"], cur) if td["available"] else "n/a", gap_txt),
-    ("Serviceable market (SAM)", money(sm["sam"], cur), f"{sm['serviceable_share']:.0%} of TAM PS can serve today"),
-    ("Obtainable in 3 years (SOM)", money(sm["som"], cur), f"{sm['obtainable_share']:.0%} of SAM"),
-    ("Data confidence", conf["grade"], f"{conf['evidence_share']:.0%} of inputs from public sources"),
-]
-for col, (lab, val, sub) in zip(k, cards):
-    col.markdown(f"<div class='kpi'><div class='lab'>{lab}</div><div class='val'>{val}</div><div class='sub'>{sub}</div></div>",
-                 unsafe_allow_html=True)
-if n_missing:
-    st.markdown(f"<div class='flag missing' style='margin-top:10px'><b>{n_missing} input(s) missing.</b> Those parts are left out, "
-                "so treat the TAM as a minimum. Fill them in under <b>② Test assumptions</b>.</div>", unsafe_allow_html=True)
+    with st.container(border=True):
+        st.markdown("#### ✦ Ask in plain English")
+        with st.form("ask_form", border=False):
+            q = st.text_input("Your question", placeholder=EXAMPLES[0], label_visibility="collapsed")
+            go_ = st.form_submit_button("Find my market", type="primary")
+        st.caption("Examples: " + " · ".join(f"*{e}*" for e in EXAMPLES))
+        if go_:
+            if not q.strip():
+                st.warning("Type a question first.")
+            else:
+                with st.spinner("AI is reading your question..."):
+                    ss.parsed = ai.parse_question(q, catalogue(PACKS))
+                if ss.parsed.get("pack_id"):
+                    set_market(ss.parsed["pack_id"], ss.parsed["segments"])
+                st.rerun()
+        p_ = ss.parsed
+        if p_:
+            if p_.get("pack_id"):
+                st.success(f"**Found it:** {PACKS[p_['pack_id']]['service']} in {p_['geography']}, "
+                           f"{len(p_['segments'])} customer type(s). {p_.get('reasoning', '')}")
+                st.caption(f"Read by {p_['provider']}")
+                st.page_link(PAGES["answer"], label="See the answer", icon="➡️")
+            else:
+                svc = p_.get("service_text") or "this market"
+                geo = p_.get("geography_text") or ""
+                st.info(f"**No ready-made data for '{svc}'{' in ' + geo if geo else ''}.** "
+                        "Live AI research can build it now from World Bank and Wikipedia data, checking every number it uses. "
+                        f"{p_.get('reasoning', '')}")
+                st.caption(f"Read by {p_['provider']}")
+                if st.button("🌐 Research this market live (about 30–60 seconds)", type="primary"):
+                    ss.research_req = {"service": svc, "geography": geo, "customers": p_.get("customer_text", ""), "auto": True}
+                    st.switch_page(PAGES["research"])
 
-st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
-tabs = st.tabs(["① How it adds up", "② Test assumptions", "③ Evidence & sources", "④ AI analyst", "⑤ All downloads"])
+    with st.container(border=True):
+        st.markdown("#### …or pick a ready-made market")
+        ids = list(PACKS)
+        ss["w_market"] = ss.pack_id
+
+        def _on_market():
+            set_market(ss.w_market)
+
+        c1, c2 = st.columns([1, 1.4], gap="medium")
+        c1.selectbox("Market", ids, key="w_market", on_change=_on_market,
+                     format_func=lambda i: f"{PACKS[i]['geography']} · {PACKS[i]['service'].split(' services')[0]}")
+        names = [s["name"] for s in PACKS[ss.pack_id]["segments"]]
+        ss["w_segs"] = ss.seg_sel.get(ss.pack_id, names)
+
+        def _on_segs():
+            ss.seg_sel[ss.pack_id] = ss.w_segs or names
+
+        c2.multiselect("Customer types to include", names, key="w_segs", on_change=_on_segs,
+                       help="Remove the customer types you don't serve. Removing all of them shows the whole market.")
+        st.caption(PACKS[ss.pack_id].get("pack_status", ""))
+        st.page_link(PAGES["answer"], label="See the answer", icon="➡️")
 
 
-def tab_intro(text):
-    st.markdown(f"<div class='tabintro'>{text}</div>", unsafe_allow_html=True)
+# =========================================================================== PAGE: The answer
+def page_answer():
+    header("The answer", "One number, how sure we are, and how it adds up")
+    market_line()
+    p, res, mc, cur = M["pack"], M["res"], M["mc"], M["cur"]
+    bu, td, sm = res["bottom_up"], res["top_down"], res["sam_som"]
+    who = "all customer types" if not M["subset"] else ", ".join(s["name"].split(" (")[0].lower() for s in p["segments"])
+    hl, hr = st.columns([3, 1], gap="medium")
+    with hl:
+        st.markdown(f"""<div class='hero'>
+<div class='big'>{money(bu['tam'], cur)} <span>per year</span></div>
+<div class='sentence'>Estimated total addressable market for <b>{p['service'].lower()}</b> in <b>{p['geography']}</b>
+({p['base_year']}, {who}). Most likely between <b>{money(mc['p10'], cur)}</b> and <b>{money(mc['p90'], cur)}</b>.</div>
+</div>""", unsafe_allow_html=True)
+    with hr:
+        st.download_button("⬇ One-page PDF", _export("pdf", M["PJ"], M["OJ"]), f"{M['fname']}.pdf", "application/pdf",
+                           width="stretch", type="primary")
+        st.download_button("⬇ Excel model", _export("xlsx", M["PJ"], M["OJ"]), f"{M['fname']}.xlsx",
+                           "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch")
+    gap_txt = (f"{res['method_gap']:+.0%} vs the main estimate" if res["method_gap"] is not None
+               else "select all customer types to compare" if M["subset"] else "no second method for this market")
+    cards = [("Cross-check (2nd method)", money(td["tam"], cur) if td["available"] else "n/a", gap_txt),
+             ("Serviceable market (SAM)", money(sm["sam"], cur), f"{sm['serviceable_share']:.0%} of TAM you can serve today"),
+             ("Obtainable in 3 years (SOM)", money(sm["som"], cur), f"{sm['obtainable_share']:.0%} of SAM"),
+             ("Data confidence", M["conf"]["grade"], f"{M['conf']['evidence_share']:.0%} of inputs from public sources")]
+    for col, (lab, val, sub) in zip(st.columns(4), cards):
+        col.markdown(f"<div class='kpi'><div class='lab'>{lab}</div><div class='val'>{val}</div><div class='sub'>{sub}</div></div>",
+                     unsafe_allow_html=True)
+    if M["n_missing"]:
+        st.markdown(f"<div class='flag missing' style='margin-top:10px'><b>{M['n_missing']} input(s) missing.</b> Those parts are left out, "
+                    "so treat the TAM as a minimum. Fill them in on <b>Test assumptions</b>.</div>", unsafe_allow_html=True)
 
-
-# =========================================================================== ① How it adds up
-with tabs[0]:
-    tab_intro("Where the number comes from: each customer type, the formula, and what we don't know yet.")
+    st.markdown("### How it adds up")
     left, right = st.columns([1.15, 1], gap="large")
     with left:
         st.markdown("**TAM by customer type**")
         segs = sorted(bu["segments"], key=lambda r: r.tam)
-        fig = go.Figure(go.Bar(
-            x=[r.tam for r in segs], y=[r.name for r in segs], orientation="h",
-            marker_color=[T.PINK if r.missing else T.TEAL for r in segs],
-            text=["missing data" if r.missing else money(r.tam, cur) for r in segs], textposition="outside",
-            hovertemplate="%{y}<br>%{text}<extra></extra>"))
+        fig = go.Figure(go.Bar(x=[r.tam for r in segs], y=[r.name for r in segs], orientation="h",
+                               marker_color=[T.PINK if r.missing else T.TEAL for r in segs],
+                               text=["missing data" if r.missing else money(r.tam, cur) for r in segs], textposition="outside",
+                               hovertemplate="%{y}<br>%{text}<extra></extra>"))
         fig.update_xaxes(tickprefix="$", tickformat="~s", range=[0, max([r.tam for r in segs] + [1]) * 1.3])
         st.plotly_chart(plot_layout(fig, 70 + 48 * len(segs)), width="stretch")
     with right:
         st.markdown("**How sure are we?**")
-        sc_ = engine.scenarios(pack, overrides)
-        rows_ = [("Extreme range", sc_["low"], sc_["high"], "#A4B8C4"), ("Likely range", mc["p10"], mc["p90"], T.AQUA)]
+        sc_ = engine.scenarios(p, M["overrides"])
         fig = go.Figure()
-        for i, (lab, lo_, hi_, colr) in enumerate(rows_):
+        for i, (lab, lo_, hi_, colr) in enumerate((("Extreme range", sc_["low"], sc_["high"], "#A4B8C4"),
+                                                   ("Likely range", mc["p10"], mc["p90"], T.AQUA))):
             fig.add_trace(go.Scatter(x=[lo_, hi_], y=[lab, lab], mode="lines+markers+text", line=dict(color=colr, width=10 if i else 4),
                                      marker=dict(size=10, color=colr), text=[money(lo_, cur), money(hi_, cur)],
-                                     textposition=["bottom center", "bottom center"], hoverinfo="skip"))
+                                     textposition="bottom center", hoverinfo="skip"))
         fig.add_trace(go.Scatter(x=[bu["tam"]], y=["Main estimate"], mode="markers+text", marker=dict(size=14, color=T.TEAL, symbol="diamond"),
                                  text=[money(bu["tam"], cur)], textposition="bottom center", hoverinfo="skip"))
         cats = ["Main estimate", "Likely range", "Extreme range"]
@@ -295,121 +286,134 @@ with tabs[0]:
         st.caption("Likely range: 80% of 3,000 simulations land here. Extreme range: every assumption at its lowest or highest at once.")
 
     st.markdown("**The formula, line by line**")
+    u, b = M["unit"], M["buyer"]
+    price = bu["price_per_fte"]
+    price_txt = "missing" if price is None else (money(price, cur) if price >= 1000 else f"${price:,.2f}")
     st.dataframe(pd.DataFrame([{
-        "Customer type": r.name, "Firms": "missing" if r.firms is None else f"{r.firms:,.0f}",
-        "× Share that needs it": "–" if r.need_share is None else f"{r.need_share:.0%}",
-        "× Analyst work per firm (FTE)": "–" if r.fte_per_firm is None else f"{r.fte_per_firm:g}",
-        "× Price per FTE": money(bu["price_per_fte"], cur), "= TAM": "missing data" if r.missing else money(r.tam, cur)}
-        for r in bu["segments"]]), hide_index=True, width="stretch")
-    st.caption(f"Price per FTE = onshore analyst cost {money(res['values']['shared.onshore_wage'], cur)} × "
-               f"outsourced price ratio {res['values']['shared.offshore_price_ratio']:.0%}. "
-               "FTE = one full-time analyst's worth of work for a year.")
-    with st.expander(f"Data gaps and caveats ({len(flg)})", expanded=bool(n_missing)):
-        if not flg:
-            st.success("No missing data or caveats.")
-        for f in flg:
+        "Customer type": r.name, b.capitalize(): "missing" if r.firms is None else f"{r.firms:,.0f}",
+        "× Share that buys": "–" if r.need_share is None else f"{r.need_share:.0%}",
+        f"× {u} per buyer per year": "–" if r.fte_per_firm is None else f"{r.fte_per_firm:g}",
+        f"× Price per {u.rstrip('s') if u.endswith('s') and len(u) > 3 else u}": price_txt, "= TAM": "missing data" if r.missing else money(r.tam, cur)} for r in bu["segments"]]),
+        hide_index=True, width="stretch")
+    if "shared.onshore_wage" in res["values"]:
+        st.caption(f"Price per FTE = onshore analyst cost {money(res['values']['shared.onshore_wage'], cur)} × outsourced price ratio "
+                   f"{res['values']['shared.offshore_price_ratio']:.0%}. FTE = one full-time analyst's worth of work for a year.")
+    with st.expander(f"Data gaps and caveats ({len(M['flg'])})", expanded=bool(M["n_missing"])):
+        for f in M["flg"] or [{"level": "caveat", "text": "No missing data or caveats."}]:
             st.markdown(f"<div class='flag {f['level']}'><b>{f['level'].title()}</b> · {f['text']}</div>", unsafe_allow_html=True)
+    next_step(PAGES["test"], "Next: test the assumptions")
 
-# =========================================================================== ② Test assumptions
-with tabs[1]:
-    tab_intro("Move a slider and the answer at the top changes instantly. Start with the four inputs that move the TAM most.")
-    defs_active = engine.flatten_inputs(pack)
+
+# =========================================================================== PAGE: Test assumptions
+def page_test():
+    header("Test assumptions", "Move a slider and the answer updates instantly")
+    market_line()
+    answer_strip()
+    pack, pid = M["pack"], M["pid"]
+    defs = engine.flatten_inputs(pack)
     base_vals = engine.resolve(pack, None)
-    ov_store = ss.overrides.setdefault(pid, {})
+
+    def _on_change(path, key):
+        d = defs[path]
+        v = from_widget(d, ss[key])
+        base = base_vals.get(path)
+        ov = ss.overrides.setdefault(pid, {})
+        if (base is None and v == 0) or (base is not None and abs(v - base) <= 1e-9):
+            ov.pop(path, None)
+        else:
+            ov[path] = v
 
     def control(path: str):
-        d = defs_active[path]
-        key = wkey(pid, path)
-        if key not in ss:
-            ss[key] = to_widget(d, overrides.get(path, base_vals.get(path)))
-        t = engine.effective_type(pack, path, overrides)
+        d = defs[path]
+        key = f"w|{pid}|{path}"
+        ss[key] = to_widget(d, M["overrides"].get(path, base_vals.get(path)))
         unit = d.get("unit")
         label = engine.label_for(pack, path) if path.startswith("seg.") else d["label"]
         rng = ""
         if d.get("low") is not None and d.get("high") is not None and d["low"] != d["high"]:
             f_ = (lambda x: f"{x:.0%}") if unit == "share" else (lambda x: f"{x:,.0f}" if x >= 100 else f"{x:g}")
-            rng = f" · suggested range {f_(d['low'])}–{f_(d['high'])}"
+            rng = f" · suggested {f_(d['low'])}–{f_(d['high'])}"
         src = f" · source {d['source_id']}" if d.get("source_id") else ""
-        st.markdown(f"<div class='ctl'>{T.badge(t)} <span class='small'>{rng}{src}</span></div>", unsafe_allow_html=True)
+        st.markdown(f"<div class='ctl'>{T.badge(engine.effective_type(pack, path, M['overrides']))} "
+                    f"<span class='small'>{rng}{src}</span></div>", unsafe_allow_html=True)
+        kw = dict(key=key, on_change=_on_change, args=(path, key), help=d.get("note"))
         if unit == "share":
             hi = 100.0 if path.startswith(("seg.", "ss.serv", "shared")) else 50.0
-            st.slider(label, 0.0, hi, step=0.5 if hi == 50 else 1.0, key=key, format="%.1f%%" if hi == 50 else "%.0f%%",
-                      help=d.get("note"))
+            st.slider(label, 0.0, hi, step=0.5 if hi == 50 else 1.0, format="%.1f%%" if hi == 50 else "%.0f%%", **kw)
         elif unit == "FTE":
-            st.slider(label, 0.0, 10.0, step=0.25, key=key, format="%.2f FTE", help=d.get("note"))
+            st.slider(label, 0.0, 10.0, step=0.25, format="%.2f FTE", **kw)
         else:
-            st.number_input(label, min_value=0.0, step=10.0 if unit == "firms" else 1000.0, key=key, format="%.0f", help=d.get("note"))
-        v = from_widget(d, ss[key])
-        base = base_vals.get(path)
-        if (base is None and v == 0) or (base is not None and abs(v - base) <= 1e-9):
-            ov_store.pop(path, None)
-        else:
-            ov_store[path] = v
+            small = not path.endswith(".count") and (base_vals.get(path) or 0) < 100
+            st.number_input(label, min_value=0.0, step=0.01 if small else (10.0 if unit in ("firms", "funds") else 1000.0),
+                            format="%.2f" if small else "%.0f", **kw)
 
-    levers = [t["path"] for t in torn[:4]]
-    missing_paths = [p_ for p_, v_ in base_vals.items() if v_ is None and p_ in valid_paths]
-    if missing_paths:
-        st.markdown("##### Fill in missing data first")
+    levers = [t["path"] for t in M["torn"][:4]]
+    missing = [p_ for p_, v_ in base_vals.items() if v_ is None and p_ in defs]
+    if missing:
+        st.markdown("##### 1 · Fill in missing data")
         cols = st.columns(2, gap="large")
-        for i, p_ in enumerate(missing_paths):
+        for i, p_ in enumerate(missing):
             with cols[i % 2], st.container(border=True):
                 control(p_)
-    st.markdown("##### The 4 biggest levers")
+    st.markdown(f"##### {'2' if missing else '1'} · The 4 biggest levers")
+    st.caption("Chosen automatically: these inputs change the TAM the most.")
     cols = st.columns(2, gap="large")
     for i, p_ in enumerate(levers):
         with cols[i % 2], st.container(border=True):
             control(p_)
-    st.markdown("##### From TAM to what PS can win")
+    st.markdown(f"##### {'3' if missing else '2'} · From TAM to what you can win")
     cols = st.columns(2, gap="large")
     for i, p_ in enumerate(["ss.serviceable_share", "ss.obtainable_share"]):
         with cols[i], st.container(border=True):
             control(p_)
-    shown = set(levers) | set(missing_paths) | {"ss.serviceable_share", "ss.obtainable_share"}
-    with st.expander("All other inputs"):
-        rest = [p_ for p_ in defs_active if p_ not in shown]
+    shown = set(levers) | set(missing) | {"ss.serviceable_share", "ss.obtainable_share"}
+    rest = [p_ for p_ in defs if p_ not in shown]
+    with st.expander(f"All other inputs ({len(rest)})"):
         cols = st.columns(2, gap="large")
         for i, p_ in enumerate(rest):
             with cols[i % 2]:
                 control(p_)
-    ss.overrides[pid] = ov_store
-    if {k_: v_ for k_, v_ in ov_store.items() if k_ in valid_paths} != overrides:
-        st.rerun()  # recalculate the answer with the new inputs
-    if overrides:
-        st.markdown("##### Your changes")
-        st.dataframe(pd.DataFrame([{"Input": engine.label_for(pack, p_), "Original": base_vals.get(p_), "Yours": v_}
-                                   for p_, v_ in overrides.items()]), hide_index=True, width="stretch")
-    st.markdown("##### Why these levers? Effect of each input on the TAM")
-    top = list(reversed(torn[:8]))
-    fig = go.Figure()
-    base = bu["tam"]
-    fig.add_trace(go.Bar(y=[t["label"] for t in top], x=[t["tam_low"] - base for t in top], base=base, orientation="h",
-                         marker_color=T.PINK, hovertemplate="At its low → %{customdata}<extra></extra>",
-                         customdata=[money(t["tam_low"], cur) for t in top]))
-    fig.add_trace(go.Bar(y=[t["label"] for t in top], x=[t["tam_high"] - base for t in top], base=base, orientation="h",
-                         marker_color=T.AQUA, hovertemplate="At its high → %{customdata}<extra></extra>",
-                         customdata=[money(t["tam_high"], cur) for t in top]))
-    fig.add_vline(x=base, line_color=T.NAVY, line_width=1)
-    fig.update_layout(barmode="overlay")
-    fig.update_xaxes(tickprefix="$", tickformat="~s")
-    st.plotly_chart(plot_layout(fig, 70 + 34 * len(top)), width="stretch")
-    st.caption("Pink: TAM if that one input is at its low end. Aqua: at its high end. Everything else stays at the base case.")
+    c1, c2 = st.columns([1, 3])
+    if c1.button("↺ Reset my changes", disabled=not M["overrides"], width="stretch"):
+        ss.overrides[pid] = {}
+        st.rerun()
+    if M["overrides"]:
+        c2.caption(f"You changed {len(M['overrides'])} input(s). They are marked 'Your input'.")
+    with st.expander("Why these levers? Effect of each input on the TAM"):
+        top = list(reversed(M["torn"][:8]))
+        base = M["res"]["bottom_up"]["tam"]
+        fig = go.Figure()
+        for side, colr in (("tam_low", T.PINK), ("tam_high", T.AQUA)):
+            fig.add_trace(go.Bar(y=[t["label"] for t in top], x=[t[side] - base for t in top], base=base, orientation="h",
+                                 marker_color=colr, customdata=[money(t[side], M["cur"]) for t in top],
+                                 hovertemplate="%{customdata}<extra></extra>"))
+        fig.add_vline(x=base, line_color=T.NAVY, line_width=1)
+        fig.update_layout(barmode="overlay")
+        fig.update_xaxes(tickprefix="$", tickformat="~s")
+        st.plotly_chart(plot_layout(fig, 70 + 34 * len(top)), width="stretch")
+        st.caption("Pink: TAM with that one input at its low end. Aqua: at its high end. Everything else stays at the base case.")
+    next_step(PAGES["evidence"], "Next: check the evidence")
 
-# =========================================================================== ③ Evidence & sources
-with tabs[2]:
-    tab_intro("Proof behind every number: sources with links and dates, how sure we are of each input, and the arithmetic.")
-    st.markdown("**Sources**")
-    st.dataframe(pd.DataFrame([{"ID": s["id"], "Publisher": s["publisher"], "Fact used": s["fact"],
-                                "Published": s["published"], "Checked": s["accessed"], "Link": s["url"]} for s in pack["sources"]]),
+
+# =========================================================================== PAGE: Evidence
+def page_evidence():
+    header("Evidence & sources", "Proof behind every number: links, dates, labels and the arithmetic")
+    market_line()
+    pack, res, cur = M["pack"], M["res"], M["cur"]
+    st.markdown("#### Sources")
+    st.dataframe(pd.DataFrame([{"ID": s["id"], "Publisher": s["publisher"], "Fact used": s["fact"], "Published": s["published"],
+                                "Checked": s["accessed"], "Link": s["url"]} for s in pack["sources"]]),
                  hide_index=True, width="stretch",
                  column_config={"Link": st.column_config.LinkColumn("Link", display_text="open ↗"),
                                 "Fact used": st.column_config.TextColumn(width="large")})
-    st.markdown("**Every input and how sure we are**  " + " ".join(T.badge(t) for t in T.BADGE), unsafe_allow_html=True)
+    st.markdown("#### Every input and how sure we are")
+    st.markdown(" ".join(T.badge(t) for t in T.BADGE), unsafe_allow_html=True)
     rows = []
     for path, d in engine.flatten_inputs(pack).items():
         v = res["values"].get(path)
         rows.append({"Input": engine.label_for(pack, path),
                      "Value": "missing" if v is None else (f"{v:.0%}" if d.get("unit") == "share" else f"{v:,.0f}" if v >= 100 else f"{v:g}"),
-                     "Evidence": T.BADGE[engine.effective_type(pack, path, overrides)][2],
+                     "Evidence": T.BADGE[engine.effective_type(pack, path, M["overrides"])][2],
                      "Source": d.get("source_id") or "", "Note": d.get("note", "")})
 
     def colour(val):
@@ -419,21 +423,24 @@ with tabs[2]:
                  column_config={"Note": st.column_config.TextColumn(width="large")})
     cA, cB = st.columns([1.2, 1], gap="large")
     with cA:
-        st.markdown("**The arithmetic** (check it with any calculator)")
+        st.markdown("#### The arithmetic")
+        st.caption("Check any line with a calculator.")
         st.code("\n".join(engine.trace(pack, res)), language=None)
     with cB:
-        st.markdown("**Two methods compared**")
+        st.markdown("#### Two methods compared")
+        td = res["top_down"]
         if td["available"]:
             g = res["method_gap"]
             verdict = "agree closely" if abs(g) < 0.15 else "broadly agree" if abs(g) < 0.35 else "disagree: check before presenting"
-            st.markdown(f"<div class='card'>Main estimate {money(bu['tam'], cur)} vs cross-check {money(td['tam'], cur)}: "
+            st.markdown(f"<div class='card'>Main estimate {money(res['bottom_up']['tam'], cur)} vs cross-check {money(td['tam'], cur)}: "
                         f"they <b>{verdict}</b> ({g:+.0%}).<br/><br/><b>Main (bottom-up):</b> count customer firms and multiply by the work "
                         f"each could outsource.<br/><b>Cross-check (top-down):</b> start from {res['values']['td.analyst_jobs']:,.0f} analyst "
                         f"jobs and take the share that could move to a provider.<br/><br/><span class='small'>Both use the same price per FTE, "
                         f"so they check volume, not price.</span></div>", unsafe_allow_html=True)
         else:
-            st.info("The cross-check needs " + ", ".join(td["missing"]) + ".")
+            st.info("No second method for this selection: " + ", ".join(td["missing"]) + ".")
     with st.expander("Simulation details (3,000 runs)"):
+        mc = M["mc"]
         fig = go.Figure(go.Histogram(x=mc["draws"], nbinsx=45, marker_color=T.AQUA, opacity=0.85))
         for lab, x, colr in (("P10", mc["p10"], T.NAVY), ("P50", mc["p50"], T.TEAL), ("P90", mc["p90"], T.NAVY)):
             fig.add_vline(x=x, line_dash="dash", line_color=colr, annotation_text=f"{lab} {money(x, cur)}", annotation_position="top")
@@ -441,52 +448,35 @@ with tabs[2]:
         st.plotly_chart(plot_layout(fig, 280), width="stretch")
         st.caption(f"Each uncertain input is drawn between its low and high values. Fixed seed ({mc['seed']}), so results repeat exactly.")
 
-# =========================================================================== ④ AI analyst
-with tabs[3]:
+
+# =========================================================================== PAGE: AI analyst
+def page_analyst():
+    header("AI analyst", "Explains and challenges the current estimate. The engine does all the maths.")
+    market_line()
+    answer_strip()
+    pack, res, pid = M["pack"], M["res"], M["pid"]
     out = ss.ai_out.setdefault(pid, {})
-    tab_intro(f"The AI explains and questions the estimate. It never does the maths: the engine does. "
-              f"<span class='small'>Provider: {' → '.join(status['chain'])}</span>")
-    b1, b2, b3 = st.columns(3)
+    fp = M["PJ"] + M["OJ"]
+    b1, b2 = st.columns(2)
     if b1.button("💬 Explain this TAM simply", width="stretch"):
         with st.spinner("Writing an explanation..."):
-            out["explain"] = (*ai.explain(pack, res, flg, mc, overrides), PJ + OJ)
+            out["explain"] = (*ai.explain(pack, res, M["flg"], M["mc"], M["overrides"]), fp)
     if b2.button("🧐 Challenge it like an investor", width="stretch", type="primary"):
         with st.spinner("Playing the sceptical investor..."):
-            out["challenge"] = (*ai.challenge(pack, res, flg, torn, mc, overrides), PJ + OJ)
-    with b3.popover("✦ Size a new market", width="stretch"):
-        st.markdown("AI drafts the customer types and where to find data. Every count starts as **missing** until you add a sourced value.")
-        nsvc = st.text_input("Service", placeholder="e.g. Outsourced payroll services")
-        ngeo = st.text_input("Geography", placeholder="e.g. United Kingdom")
-        if st.button("Draft it"):
-            if not (nsvc.strip() and ngeo.strip()):
-                st.warning("Enter both a service and a geography.")
-            else:
-                with st.spinner("Drafting..."):
-                    newp, prov = ai.draft_pack(nsvc.strip(), ngeo.strip())
-                problems = validate(newp)
-                if problems:
-                    st.error("Draft failed checks: " + "; ".join(problems))
-                else:
-                    ss.custom_packs[newp["id"]] = newp
-                    ss.pending = (newp["id"], "market", [s["name"] for s in newp["segments"]])
-                    ss.parsed = None
-                    st.toast(f"Drafted with {prov}. Fill in the missing counts in ② Test assumptions.")
-                    st.rerun()
+            out["challenge"] = (*ai.challenge(pack, res, M["flg"], M["torn"], M["mc"], M["overrides"]), fp)
     for key_, title in (("explain", "Explanation"), ("challenge", "Investor challenge")):
         if key_ in out:
-            text, prov, fp = out[key_]
+            text, prov, f_ = out[key_]
             with st.container(border=True):
                 st.markdown(f"**{title}**")
-                if fp != PJ + OJ:
+                if f_ != fp:
                     st.warning("Inputs have changed since this was written. Click the button again to refresh it.")
                 st.markdown(text)
-                st.caption(f"Written by {prov}. All numbers come from the engine; check them against the answer above.")
-
-    st.markdown("##### Ask a question or test a what-if")
-    st.caption("Try: *What if private equity firms need 3 FTE each?* · *Which inputs are weakest?* · *Where does the corporate count come from?*")
+                st.caption(f"Written by {prov}. All numbers come from the engine.")
+    st.markdown("#### Ask a question or test a what-if")
+    st.caption("Try: *What if private equity firms need 3 FTE each?* · *Which inputs are weakest?* · *Where does the biggest count come from?*")
     hist = ss.chat.setdefault(pid, [])
-    box = st.container(height=360, border=True)
-    with box:
+    with st.container(height=380, border=True):
         if not hist:
             st.markdown("<span class='small'>No questions yet.</span>", unsafe_allow_html=True)
         for m in hist:
@@ -499,45 +489,231 @@ with tabs[3]:
         hist.append({"role": "user", "content": prompt})
         editable = engine.flatten_inputs(pack)
         with st.spinner("Thinking..."):
-            r_ = ai.chat([{"role": m["role"], "content": m["content"]} for m in hist], pack, res, flg, mc, overrides, editable)
+            r_ = ai.chat([{"role": m["role"], "content": m["content"]} for m in hist], pack, res, M["flg"], M["mc"],
+                         M["overrides"], editable)
         meta = r_["provider"]
         if r_["actions"]:
-            before = bu["tam"]
-            trial = {**overrides, **{a["path"]: a["value"] for a in r_["actions"]}}
+            before = res["bottom_up"]["tam"]
+            trial = {**M["overrides"], **{a["path"]: a["value"] for a in r_["actions"]}}
             after = engine.run(pack, trial)["bottom_up"]["tam"]
             changes = "; ".join(f"{engine.label_for(pack, a['path'])} → {a['value']:.0%}" if editable[a['path']].get('unit') == 'share'
                                 else f"{engine.label_for(pack, a['path'])} → {a['value']:,.4g}" for a in r_["actions"])
-            r_["reply"] += (f"\n\n**Changed:** {changes}.\n\n**Engine result:** TAM {money(before, cur)} → **{money(after, cur)}** "
-                            f"({(after - before) / before:+.0%}).")
-            ss.pending = (pid, "set", r_["actions"])
-            meta += " · change applied; use ↺ Reset my changes to undo"
+            r_["reply"] += (f"\n\n**Changed:** {changes}.\n\n**Engine result:** TAM {money(before, M['cur'])} → "
+                            f"**{money(after, M['cur'])}** ({(after - before) / before:+.0%}).")
+            ss.overrides.setdefault(pid, {}).update({a["path"]: a["value"] for a in r_["actions"]})
+            meta += " · change applied; undo it on Test assumptions"
         hist.append({"role": "assistant", "content": r_["reply"], "meta": meta})
         st.rerun()
 
-# =========================================================================== ⑤ All downloads
-with tabs[4]:
-    tab_intro("Everything below uses your current market, customer types and assumptions.")
+
+# =========================================================================== PAGE: Live AI research
+def page_research():
+    header("Live AI research", "Size a market that has no ready-made data, using live public sources")
+    has_web = bool(ai._setting("TAVILY_API_KEY"))
+    st.markdown(f"""<div class='tabintro'>
+<b>How it works.</b> The AI plans the sizing, then fetches live data from the <b>World Bank</b> (official country statistics)
+and <b>{'the web (Tavily search)' if has_web else 'Wikipedia'}</b>. A number counts as <b>Sourced</b> only if the AI quotes the sentence
+and the app finds that sentence, with that number, in the page it fetched. Everything else is labelled an <b>Assumption</b>.
+The engine does the maths.</div>""", unsafe_allow_html=True)
+    req = ss.research_req or {}
+    with st.form("research_form", border=True):
+        c1, c2, c3 = st.columns([1.5, 1, 1])
+        svc = c1.text_input("Product or service", value=req.get("service", ""), placeholder="e.g. tea biscuits")
+        geo = c2.text_input("Country", value=req.get("geography", ""), placeholder="e.g. India")
+        cust = c3.text_input("Customers (optional)", value=req.get("customers", ""), placeholder="e.g. households")
+        run = st.form_submit_button("🌐 Research now", type="primary")
+    if req.get("auto"):
+        ss.research_req = {**req, "auto": False}
+        if svc and geo:
+            run = True
+        else:
+            st.warning("Add the country, then click Research now.")
+    if run:
+        if not (svc.strip() and geo.strip()):
+            st.warning("Enter a product or service and a country.")
+        elif not status["online"]:
+            st.error("Live research needs an AI key. See **Help & settings** to test the AI connection.")
+        else:
+            with st.status(f"Researching {svc} in {geo}...", expanded=True) as box:
+                result = research.research_market(svc.strip(), geo.strip(), cust.strip(), progress=lambda m: box.write(m))
+                box.update(label="Research finished" if result["pack"] else "Research stopped",
+                           state="complete" if result["pack"] else "error", expanded=False)
+            ss.research = result
+            if result["pack"] and not validate(result["pack"]):
+                ss.custom_packs[result["pack"]["id"]] = result["pack"]
+                PACKS[result["pack"]["id"]] = result["pack"]
+                set_market(result["pack"]["id"])
+                st.rerun()
+    r = ss.research
+    if r:
+        if r["pack"]:
+            p = r["pack"]
+            res = engine.run(p)
+            n_src = sum(1 for d in engine.flatten_inputs(p).values() if d["type"] in ("sourced", "derived"))
+            st.markdown(f"""<div class='hero'><div class='big'>{money(res['bottom_up']['tam'])} <span>per year</span></div>
+<div class='sentence'>First estimate for <b>{p['service'].lower()}</b> in <b>{p['geography']}</b>, built from live research.
+{n_src} input(s) are sourced; the rest are labelled assumptions for you to check.</div></div>""", unsafe_allow_html=True)
+            c1, c2, c3 = st.columns(3)
+            c1.page_link(PAGES["answer"], label="Open the full answer", icon="📊")
+            c2.page_link(PAGES["test"], label="Check and adjust assumptions", icon="🎚️")
+            c3.page_link(PAGES["evidence"], label="See every source", icon="🔍")
+        st.markdown("#### What the AI did")
+        st.code("\n".join(r["log"]), language=None)
+        if r["evidence"]:
+            st.markdown("#### What it read")
+            st.dataframe(pd.DataFrame([{"ID": e["id"], "Source": e["kind"], "Title": e["title"], "Link": e["url"],
+                                        "Excerpt": e["text"][:220]} for e in r["evidence"]]),
+                         hide_index=True, width="stretch", column_config={"Link": st.column_config.LinkColumn(display_text="open ↗"),
+                                                                          "Excerpt": st.column_config.TextColumn(width="large")})
+    if not has_web:
+        st.caption("Tip: add a free TAVILY_API_KEY in the app's secrets to search the whole web, not just Wikipedia.")
+
+
+# =========================================================================== PAGE: Quick calculator
+def page_quick():
+    header("Quick calculator", "A first answer for any market in 30 seconds")
+    st.markdown("<div class='tabintro'>TAM = accounts × share that need it × yearly contract value. "
+                "Use the full market model for anything you will present.</div>", unsafe_allow_html=True)
+    qc = ss.qc
+
+    def _sync(k):
+        qc[k] = ss[f"qc_{k}"]
+
+    for k in qc:
+        ss[f"qc_{k}"] = qc[k]
+    c1, c2 = st.columns([1, 1.2], gap="large")
+    with c1, st.container(border=True):
+        st.number_input("1. How many target accounts are there?", min_value=0.0, step=100.0, format="%.0f",
+                        key="qc_acc", on_change=_sync, args=("acc",))
+        st.number_input("2. What would one account pay per year (USD)?", min_value=0.0, step=1000.0, format="%.0f",
+                        key="qc_acv", on_change=_sync, args=("acv",))
+        st.slider("3. What share of them need it?", 0.0, 100.0, step=1.0, format="%.0f%%", key="qc_addr", on_change=_sync, args=("addr",))
+        st.slider("4. What share can you serve today? (SAM)", 0.0, 100.0, step=5.0, format="%.0f%%", key="qc_serv",
+                  on_change=_sync, args=("serv",))
+        st.slider("5. What share can you win in 3 years? (SOM)", 0.0, 50.0, step=1.0, format="%.0f%%", key="qc_obt",
+                  on_change=_sync, args=("obt",))
+        if st.button("Fill from the current market"):
+            bu = M["res"]["bottom_up"]
+            addr_firms = sum(r_.addressable_firms for r_ in bu["segments"])
+            qc["acc"] = float(round(sum(r_.firms or 0 for r_ in bu["segments"])))
+            qc["acv"] = float(round(bu["tam"] / max(addr_firms, 1)))
+            qc["addr"] = float(round(100 * addr_firms / max(qc["acc"], 1)))
+            st.rerun()
+    tam = qc["acc"] * qc["addr"] / 100 * qc["acv"]
+    sam, som = tam * qc["serv"] / 100, tam * qc["serv"] / 100 * qc["obt"] / 100
+    with c2:
+        for col, (lab, val) in zip(st.columns(3), (("TAM", tam), ("SAM", sam), ("SOM", som))):
+            col.markdown(f"<div class='kpi {'main' if lab == 'TAM' else ''}'><div class='lab'>{lab}</div><div class='val'>{money(val)}</div></div>",
+                         unsafe_allow_html=True)
+        fig = go.Figure(go.Funnel(y=["TAM", "SAM", "SOM"], x=[tam, sam, som], marker_color=[T.TEAL, T.AQUA, T.NAVY],
+                                  texttemplate="%{y}: %{customdata}", customdata=[money(tam), money(sam), money(som)]))
+        st.plotly_chart(plot_layout(fig, 260), width="stretch")
+        st.caption(f"TAM = {qc['acc']:,.0f} accounts × {qc['addr']:.0f}% × {money(qc['acv'])} = {money(tam)}. "
+                   "These are your own inputs: call them assumptions if you share the result.")
+
+
+# =========================================================================== PAGE: Downloads
+def page_downloads():
+    header("Downloads", "Everything uses your current market, customer types and assumptions")
+    market_line()
     e1, e2 = st.columns(2, gap="large")
     with e1:
         with st.container(border=True):
-            st.markdown("**Excel model** · live formulas")
+            st.markdown("**📗 Excel model** · live formulas")
             st.caption("Inputs, both methods, a summary and sources. Change a blue cell and the TAM recalculates in Excel.")
-            st.download_button("⬇ Download Excel", _export("xlsx", PJ, OJ), f"{fname}.xlsx",
-                               "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch", key="dl_x2")
+            st.download_button("⬇ Download Excel", _export("xlsx", M["PJ"], M["OJ"]), f"{M['fname']}.xlsx",
+                               "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch", type="primary")
         with st.container(border=True):
-            st.markdown("**One-page PDF summary**")
+            st.markdown("**📄 One-page PDF summary**")
             st.caption("The TAM, its range, the cross-check, charts, every input with its evidence label, and all sources.")
-            st.download_button("⬇ Download PDF", _export("pdf", PJ, OJ), f"{fname}.pdf", "application/pdf", width="stretch", key="dl_p2")
+            st.download_button("⬇ Download PDF", _export("pdf", M["PJ"], M["OJ"]), f"{M['fname']}.pdf", "application/pdf", width="stretch")
     with e2:
         with st.container(border=True):
-            st.markdown("**Teams agent knowledge file**")
+            st.markdown("**💬 Teams agent knowledge file**")
             st.caption("Upload it to a Copilot Studio agent so colleagues can ask about this market in Teams.")
-            st.download_button("⬇ Download .md", _export("md", PJ, OJ), f"{fname}_agent_knowledge.md", "text/markdown", width="stretch")
+            st.download_button("⬇ Download .md", _export("md", M["PJ"], M["OJ"]), f"{M['fname']}_agent_knowledge.md",
+                               "text/markdown", width="stretch")
         with st.container(border=True):
-            st.markdown("**Market pack (JSON)**")
+            st.markdown("**🧩 Market pack (JSON)**")
             st.caption("The full market with your changes saved in. Add it to data/packs to make it permanent.")
-            st.download_button("⬇ Download JSON", json.dumps(engine.apply_overrides_to_pack(pack, overrides), indent=2),
-                               f"{pack['id']}.json", "application/json", width="stretch")
+            st.download_button("⬇ Download JSON", json.dumps(engine.apply_overrides_to_pack(M["pack"], M["overrides"]), indent=2),
+                               f"{M['pack']['id']}.json", "application/json", width="stretch")
 
-st.markdown("<div class='small' style='text-align:center;margin-top:24px'>PS Market Sizer · Prism Sprint prototype · "
+
+# =========================================================================== PAGE: Help & settings
+def page_help():
+    header("Help & settings", "How the tool works, what the labels mean, and an AI connection check")
+    c1, c2 = st.columns(2, gap="large")
+    with c1:
+        st.markdown("#### How it works")
+        st.markdown("1. **Start here:** ask a question, or pick a ready-made market.\n"
+                    "2. **The answer:** one number, its likely range and how it adds up.\n"
+                    "3. **Test assumptions:** move the biggest levers and the answer updates.\n"
+                    "4. **Evidence & sources:** every link, date and calculation.\n"
+                    "5. **AI analyst / Live AI research:** explain, challenge, what-ifs, or size a brand-new market.\n"
+                    "6. **Downloads:** Excel with formulas, PDF one-pager, Teams agent file.")
+        st.markdown("#### Words used")
+        st.markdown("- **TAM**: total yearly revenue if every possible customer bought.\n"
+                    "- **SAM**: the part you can serve today. **SOM**: the part you can realistically win in 3 years.\n"
+                    "- **FTE**: one full-time analyst's worth of work for a year.\n"
+                    "- **Likely range (P10–P90)**: 80% of 3,000 simulations fall inside it.")
+        st.markdown("#### Evidence labels")
+        meanings = {"sourced": "public statistic with a link and date", "derived": "arithmetic on sourced figures",
+                    "proxy": "a stand-in from another market", "assumption": "a judgement; change it",
+                    "missing": "no value yet; the TAM leaves it out", "override": "a value you changed"}
+        for t in T.BADGE:
+            st.markdown(f"{T.badge(t)} {meanings[t]}", unsafe_allow_html=True)
+    with c2:
+        st.markdown("#### AI connection")
+        st.markdown(f"Providers in order: **{' → '.join(status['chain'])}**")
+        if st.button("Test the AI connection", type="primary"):
+            with st.spinner("Calling each provider..."):
+                ss.ai_test = ai.test_connection()
+        if ss.ai_test is not None:
+            if not ss.ai_test:
+                st.warning("No AI key is set, so the app uses offline rules. Add GITHUB_TOKEN in the app's secrets.")
+            for t in ss.ai_test:
+                (st.success if t["ok"] else st.error)(f"**{t['provider']}** ({t['model']}): {t['detail']}")
+        if ai.LAST_ERRORS:
+            with st.expander("Last AI errors"):
+                for e in ai.LAST_ERRORS:
+                    st.code(e, language=None)
+        st.markdown("#### Live research")
+        st.markdown("World Bank and Wikipedia need no key. " +
+                    ("Web search (Tavily) is **on**." if ai._setting("TAVILY_API_KEY") else
+                     "For whole-web search, add a free `TAVILY_API_KEY` in the app's secrets."))
+        st.markdown("#### Data rules")
+        st.markdown("Public data only · every sourced figure has a link and date · no paywalls · assumptions and proxies are "
+                    "labelled with ranges · AI never calculates the TAM.")
+
+
+# =========================================================================== navigation
+PAGES = {
+    "start": st.Page(page_start, title="Start here", icon="🏠", default=True),
+    "answer": st.Page(page_answer, title="The answer", icon="📊"),
+    "test": st.Page(page_test, title="Test assumptions", icon="🎚️"),
+    "evidence": st.Page(page_evidence, title="Evidence & sources", icon="🔍"),
+    "analyst": st.Page(page_analyst, title="AI analyst", icon="🤖"),
+    "research": st.Page(page_research, title="Live AI research", icon="🌐"),
+    "quick": st.Page(page_quick, title="Quick calculator", icon="🧮"),
+    "downloads": st.Page(page_downloads, title="Downloads", icon="⬇️"),
+    "help": st.Page(page_help, title="Help & settings", icon="❓"),
+}
+nav = st.navigation({
+    "Size a market": [PAGES["start"], PAGES["answer"], PAGES["test"], PAGES["evidence"]],
+    "AI": [PAGES["analyst"], PAGES["research"]],
+    "Tools": [PAGES["quick"], PAGES["downloads"]],
+    "Help": [PAGES["help"]],
+}, position="sidebar")
+st.logo(str(T.ASSETS / "ps_logo_on_teal.png"), size="large")
+with st.sidebar:
+    bu_ = M["res"]["bottom_up"]
+    missing_html = f"<div class='small' style='color:{T.PINK}'><b>{M['n_missing']} input(s) missing</b></div>" if M["n_missing"] else ""
+    st.markdown(f"""<div class='side-card'><div class='lab'>Current market</div>
+<div class='mk'>{M['pack']['geography']} · {M['pack']['service'][:42]}</div>
+<div class='tam'>{money(bu_['tam'], M['cur'])}<span> per year</span></div>
+<div class='small'>likely {money(M['mc']['p10'], M['cur'])}–{money(M['mc']['p90'], M['cur'])} · confidence {M['conf']['grade']}</div>
+{missing_html}</div>""", unsafe_allow_html=True)
+nav.run()
+st.markdown("<div class='small' style='text-align:center;margin-top:28px'>PS Market Sizer · Prism Sprint prototype · "
             "estimates from public data and labelled assumptions, not audited figures</div>", unsafe_allow_html=True)

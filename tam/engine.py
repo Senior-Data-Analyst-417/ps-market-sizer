@@ -88,6 +88,9 @@ class SegmentResult:
 
 
 def price_per_fte(vals: dict) -> float | None:
+    """Price of one unit. Packs either give it directly (shared.unit_price) or as wage x ratio."""
+    if "shared.unit_price" in vals:
+        return vals["shared.unit_price"]
     w, r = vals.get("shared.onshore_wage"), vals.get("shared.offshore_price_ratio")
     if w is None or r is None:
         return None
@@ -208,7 +211,12 @@ def label_for(pack: dict, path: str) -> str:
     if path.startswith("seg."):
         sid = path.split(".")[1]
         name = next(s["name"] for s in pack["segments"] if s["id"] == sid)
-        short = {"count": "firms", "need_share": "need share", "fte_per_firm": "FTE per firm"}[path.split(".")[2]]
+        unit, buyer = pack.get("unit_name"), pack.get("buyer_name")
+        if unit:  # researched / generic markets
+            short = {"count": f"number of {buyer or 'buyers'}", "need_share": "share that buys",
+                     "fte_per_firm": f"{unit} per buyer per year"}[path.split(".")[2]]
+        else:
+            short = {"count": "firms", "need_share": "need share", "fte_per_firm": "FTE per firm"}[path.split(".")[2]]
         return f"{name}: {short}"
     return d.get("label", path)
 
@@ -265,13 +273,17 @@ def trace(pack: dict, result: dict) -> list[str]:
     bu = result["bottom_up"]
     lines = []
     p = bu["price_per_fte"]
-    if p is not None:
+    unit = pack.get("unit_name", "FTE")
+    buyer = pack.get("buyer_name", "firms")
+    if p is not None and "shared.unit_price" in v:
+        lines.append(f"Price per {unit} = {p:,.2f} {pack['currency']} (direct input)")
+    elif p is not None:
         lines.append(f"Price per FTE = {v['shared.onshore_wage']:,.0f} x {v['shared.offshore_price_ratio']:.0%} = {p:,.0f} {pack['currency']}")
     for r in bu["segments"]:
         if r.missing:
             lines.append(f"{r.name}: not calculated, missing {', '.join(r.missing)}")
         else:
-            lines.append(f"{r.name}: {r.firms:,.0f} firms x {r.need_share:.0%} need x {r.fte_per_firm:g} FTE x {p:,.0f} = {r.tam:,.0f}")
+            lines.append(f"{r.name}: {r.firms:,.0f} {buyer} x {r.need_share:.0%} buy x {r.fte_per_firm:g} {unit} x {p:,.2f} = {r.tam:,.0f}")
     lines.append(f"Bottom-up TAM = {bu['tam']:,.0f} {pack['currency']} per year")
     td = result["top_down"]
     if td["available"]:

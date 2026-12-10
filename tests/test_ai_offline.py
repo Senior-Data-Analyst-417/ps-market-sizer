@@ -33,3 +33,12 @@ def test_offline_explain_and_challenge_mention_real_numbers():
     assert ai.fmt_money(r["bottom_up"]["tam"]) in text
     ch = ai.challenge_offline(usa, r, engine.flags(usa), engine.tornado(usa))
     assert "Biggest lever" in ch
+
+
+def test_research_quote_check_accepts_real_and_rejects_invented():
+    from tam.research import verify_quote
+    ev = {"text": "A standard packet sells for about 0.12 USD per pack. India has about 300 million households."}
+    assert verify_quote(0.12, "sells for about 0.12 USD per pack", ev)
+    assert verify_quote(300e6, "India has about 300 million households", ev)
+    assert not verify_quote(900e6, "India has about 900 million rural people", ev)   # not in the text
+    assert not verify_quote(500e6, "India has about 300 million households", ev)     # number does not match

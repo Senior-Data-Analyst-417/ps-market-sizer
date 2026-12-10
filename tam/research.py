@@ -1,0 +1,367 @@
+"""Live AI research: size any market from free public sources, in real time.
+
+Tools (all free; no paid key):
+    - World Bank Open Data API: population, GDP, household spend, firms... per country (official, dated)
+    - Wikipedia API: background facts and figures, with a link to the page
+    - Tavily web search: optional, only if TAVILY_API_KEY is set (free tier)
+
+Anti-hallucination rule: a number found by research counts as SOURCED only if the AI quotes the
+sentence it came from AND the code finds that quote, with that number, in the retrieved text.
+Anything else becomes a labelled ASSUMPTION. The engine still does all the arithmetic.
+"""
+from __future__ import annotations
+
+import html
+import json
+import os
+import re
+from datetime import date
+
+import requests
+
+from . import ai
+
+UA = {"User-Agent": "PS-Market-Sizer/1.0 (Prism Sprint prototype; contact via GitHub)"}
+WB_API = os.environ.get("WB_API", "https://api.worldbank.org/v2")
+WIKI_API = os.environ.get("WIKI_API", "https://en.wikipedia.org/w/api.php")
+TAVILY_API = os.environ.get("TAVILY_API", "https://api.tavily.com/search")
+TODAY = date.today().isoformat()
+
+WB_INDICATORS = {
+    "SP.POP.TOTL": "Population, total",
+    "SP.POP.1564.TO": "Population ages 15-64",
+    "SP.URB.TOTL": "Urban population",
+    "SL.TLF.TOTL.IN": "Labour force, total",
+    "NY.GDP.MKTP.CD": "GDP (current US$)",
+    "NY.GDP.PCAP.CD": "GDP per capita (current US$)",
+    "NE.CON.PRVT.CD": "Household final consumption expenditure (current US$)",
+    "CM.MKT.LDOM.NO": "Listed domestic companies, total",
+    "IC.BUS.NREG": "New businesses registered (number)",
+}
+
+
+# --------------------------------------------------------------------------- tools
+class Evidence:
+    """Everything retrieved, numbered E1, E2... so the AI can cite it and the code can check it."""
+
+    def __init__(self):
+        self.items: list[dict] = []
+
+    def add(self, kind, title, url, text, published="", value=None) -> dict:
+        same = next((e for e in self.items if e["url"] == url and e["kind"] == kind), None)
+        if same and kind != "World Bank":
+            return same
+        e = {"id": f"E{len(self.items) + 1}", "kind": kind, "title": title, "url": url,
+             "text": text, "published": published, "value": value, "accessed": TODAY}
+        self.items.append(e)
+        return e
+
+    def get(self, eid):
+        return next((e for e in self.items if e["id"] == eid), None)
+
+
+def _get(url, params=None, timeout=15):
+    r = requests.get(url, params=params, headers=UA, timeout=timeout)
+    r.raise_for_status()
+    return r.json()
+
+
+_COUNTRIES: dict | None = None
+
+
+def wb_country(name: str) -> dict | None:
+    """Match a country name to World Bank ISO codes."""
+    global _COUNTRIES
+    if _COUNTRIES is None:
+        data = _get(f"{WB_API}/country", {"format": "json", "per_page": 400})
+        _COUNTRIES = {c["name"].lower(): c for c in data[1] if c.get("region", {}).get("value") != "Aggregates"}
+    n = name.lower().strip()
+    alias = {"usa": "united states", "us": "united states", "america": "united states", "uk": "united kingdom",
+             "britain": "united kingdom", "ksa": "saudi arabia", "uae": "united arab emirates", "korea": "korea, rep."}
+    n = alias.get(n, n)
+    if n in _COUNTRIES:
+        return _COUNTRIES[n]
+    return next((c for k, c in _COUNTRIES.items() if n in k or k in n), None)
+
+
+def wb_indicator(country: dict, code: str, ev: Evidence) -> dict | None:
+    data = _get(f"{WB_API}/country/{country['id']}/indicator/{code}", {"format": "json", "mrnev": 1})
+    if not isinstance(data, list) or len(data) < 2 or not data[1]:
+        return None
+    row = data[1][0]
+    if row.get("value") is None:
+        return None
+    url = f"https://data.worldbank.org/indicator/{code}?locations={country['iso2Code']}"
+    txt = f"{row['indicator']['value']}, {row['country']['value']}, {row['date']}: {row['value']:,.0f}"
+    return ev.add("World Bank", f"World Bank: {row['indicator']['value']} ({row['country']['value']}, {row['date']})",
+                  url, txt, published=str(row["date"]), value=float(row["value"]))
+
+
+def wiki_search(query: str, ev: Evidence, n: int = 2) -> list[dict]:
+    data = _get(WIKI_API, {"action": "query", "list": "search", "srsearch": query, "format": "json", "srlimit": n})
+    out = []
+    for hit in data.get("query", {}).get("search", [])[:n]:
+        title = hit["title"]
+        page = _get(WIKI_API, {"action": "query", "prop": "extracts", "explaintext": 1, "exchars": 2500,
+                               "titles": title, "format": "json", "redirects": 1})
+        text = next(iter(page.get("query", {}).get("pages", {}).values()), {}).get("extract", "")
+        if text:
+            out.append(ev.add("Wikipedia", f"Wikipedia: {title}",
+                              "https://en.wikipedia.org/wiki/" + title.replace(" ", "_"), text))
+    return out
+
+
+def web_search(query: str, ev: Evidence, n: int = 3) -> list[dict]:
+    key = ai._setting("TAVILY_API_KEY")
+    if not key:
+        return []
+    r = requests.post(TAVILY_API, json={"api_key": key, "query": query, "max_results": n, "search_depth": "basic"},
+                      headers={**UA, "Authorization": f"Bearer {key}"}, timeout=20)
+    r.raise_for_status()
+    out = []
+    for h in r.json().get("results", [])[:n]:
+        text = re.sub(r"\s+", " ", html.unescape(h.get("content", "")))
+        if text:
+            out.append(ev.add("Web", h.get("title", "Web result"), h.get("url", ""), text[:2500]))
+    return out
+
+
+def search(query: str, ev: Evidence, log: list) -> list[dict]:
+    """Web search if a key is set, otherwise Wikipedia."""
+    try:
+        hits = web_search(query, ev)
+        if hits:
+            log.append(f"Web search '{query}': {len(hits)} results")
+            return hits
+    except Exception as e:
+        log.append(f"Web search failed ({type(e).__name__}); using Wikipedia")
+    try:
+        hits = wiki_search(query, ev)
+        log.append(f"Wikipedia '{query}': {len(hits)} pages")
+        return hits
+    except Exception as e:
+        log.append(f"Wikipedia search failed: {str(e)[:80]}")
+        return []
+
+
+# --------------------------------------------------------------------------- quote check
+_NUM = re.compile(r"(\d[\d,]*\.?\d*)\s*(trillion|billion|million|crore|lakh|thousand|bn|mn|m|k)?", re.I)
+_SCALE = {"trillion": 1e12, "billion": 1e9, "bn": 1e9, "million": 1e6, "mn": 1e6, "m": 1e6, "crore": 1e7,
+          "lakh": 1e5, "thousand": 1e3, "k": 1e3, None: 1}
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"\s+", " ", s).strip().lower()
+
+
+def verify_quote(value: float, quote: str, evidence: dict) -> bool:
+    """True if the quote is in the evidence text and contains a number equal to value."""
+    if not quote or not evidence or _norm(quote) not in _norm(evidence["text"]):
+        return False
+    for m in _NUM.finditer(quote):
+        try:
+            n = float(m.group(1).replace(",", ""))
+        except ValueError:
+            continue
+        unit = (m.group(2) or "").lower() or None
+        for cand in {n * _SCALE.get(unit, 1), n}:
+            if cand and abs(cand - value) / max(abs(value), 1e-9) < 0.01:
+                return True
+    return False
+
+
+# --------------------------------------------------------------------------- the agent
+def research_market(service: str, geography: str, customers: str = "", base_year: int = 2025,
+                    progress=None) -> dict:
+    """Run the research. Returns {"pack", "log", "evidence", "provider"}. Never raises."""
+    log: list[str] = []
+    ev = Evidence()
+
+    def step(msg):
+        log.append(msg)
+        if progress:
+            progress(msg)
+
+    # 1. plan
+    step(f"Planning how to size '{service}' in {geography}...")
+    plan_prompt = (
+        f"Plan a bottom-up annual TAM for '{service}' in '{geography}'" + (f" for customers: {customers}" if customers else "") +
+        f", base year {base_year}. TAM = sum over segments of (buyers x share that buys x units per buyer per year) x price per unit.\n"
+        f"Allowed World Bank indicators for counting buyers: {json.dumps(WB_INDICATORS)}\n"
+        "Reply as JSON: {\"service_definition\": one precise sentence, \"unit_name\": the unit bought (e.g. 'kg', 'packs', 'FTE', 'subscriptions'), "
+        "\"buyer_name\": who buys (e.g. 'people', 'households', 'firms'), "
+        "\"segments\": [1 to 3 items: {\"id\": short slug, \"name\": segment name, "
+        "\"count\": {\"type\": \"worldbank\", \"indicator\": one allowed code, \"share_of_indicator\": decimal share of that indicator that is in this segment (1 if all)} "
+        "OR {\"type\": \"search\", \"query\": a web search query that would find the number of buyers}. Prefer a World Bank "
+        "indicator times a share whenever one fits (for example urban population x share), because it is official and dated, "
+        "\"buy_share\": [low, base, high] decimals, \"units_per_buyer\": [low, base, high] units per buyer per year}], "
+        "\"price_query\": a web search query to find the typical price per unit in this country, "
+        "\"price_guess_usd\": [low, base, high] price per unit in USD, "
+        "\"context_queries\": [1 or 2 queries for market reports or consumption statistics]}. "
+        "Do not state any market size."
+    )
+    try:
+        text, provider = ai.complete([{"role": "system", "content": ai.GUARDRAILS}, {"role": "user", "content": plan_prompt}],
+                                     json_mode=True, max_tokens=1100)
+        plan = ai._json(text)
+        step(f"Plan ready ({provider}): {len(plan.get('segments', []))} customer segment(s), unit = {plan.get('unit_name')}")
+    except Exception as e:
+        step(f"AI is unavailable ({str(e)[:120]}). Research needs an AI key: see Help & settings.")
+        return {"pack": None, "log": log, "evidence": ev.items, "provider": "none"}
+
+    # 2. gather
+    country = None
+    try:
+        country = wb_country(geography)
+        step(f"World Bank country match: {country['name'] if country else 'none found'}")
+    except Exception as e:
+        step(f"World Bank lookup failed: {str(e)[:80]}")
+    seg_counts = {}
+    for seg in plan.get("segments", [])[:3]:
+        c = seg.get("count", {})
+        sid = re.sub(r"[^a-z0-9_]", "", str(seg.get("id", "seg")).lower())[:12] or f"s{len(seg_counts)}"
+        seg["id"] = sid
+        if c.get("type") == "worldbank" and c.get("indicator") in WB_INDICATORS and country:
+            try:
+                e = wb_indicator(country, c["indicator"], ev)
+                if e:
+                    share = float(c.get("share_of_indicator", 1) or 1)
+                    seg_counts[sid] = {"value": e["value"] * share, "evidence": e, "share": share}
+                    step(f"Counted '{seg.get('name')}': {e['title']} = {e['value']:,.0f}" + (f" × {share:.0%}" if share != 1 else ""))
+                    continue
+            except Exception as ex:
+                step(f"World Bank fetch failed for {c.get('indicator')}: {str(ex)[:60]}")
+        q = c.get("query") or f"number of {seg.get('name')} in {geography}"
+        seg["_hits"] = [h["id"] for h in search(q, ev, log)]
+    price_hits = [h["id"] for h in search(plan.get("price_query") or f"{service} price {geography}", ev, log)]
+    for q in (plan.get("context_queries") or [])[:2]:
+        search(q, ev, log)
+    step(f"Collected {len(ev.items)} pieces of evidence")
+
+    # 3. extract numbers that need text sources, with exact quotes
+    needs = [{"key": f"count.{s['id']}", "what": f"number of {s.get('name')} ({plan.get('buyer_name', 'buyers')}) in {geography}"}
+             for s in plan.get("segments", [])[:3] if s["id"] not in seg_counts]
+    needs.append({"key": "price", "what": f"typical price per {plan.get('unit_name', 'unit')} of {service} in {geography}, in USD"})
+    texts = [{"id": e["id"], "title": e["title"], "text": e["text"][:1500]} for e in ev.items if e["kind"] != "World Bank"][:7]
+    found = {}
+    if texts:
+        ext_prompt = (
+            "From the EVIDENCE only, extract each NEEDED number. For each, copy the exact sentence fragment (max 30 words) that "
+            "contains the number, character for character. If the evidence does not state it, use null. Never estimate.\n"
+            f"NEEDED: {json.dumps(needs)}\nEVIDENCE: {json.dumps(texts)}\n"
+            "Reply as JSON: {\"values\": {\"<key>\": {\"value\": number in the unit asked (convert million etc. to a plain number), "
+            "\"currency\": currency code if money, \"evidence_id\": \"E#\", \"quote\": exact fragment} or null}}"
+        )
+        try:
+            text, _ = ai.complete([{"role": "system", "content": ai.GUARDRAILS}, {"role": "user", "content": ext_prompt}],
+                                  json_mode=True, max_tokens=900, temperature=0)
+            found = (ai._json(text).get("values") or {})
+        except Exception as e:
+            step(f"Extraction step failed: {str(e)[:80]}")
+    verified = {}
+    for k, v in found.items():
+        if not isinstance(v, dict) or v.get("value") is None:
+            continue
+        e = ev.get(v.get("evidence_id"))
+        try:
+            val = float(v["value"])
+        except (TypeError, ValueError):
+            continue
+        ok = verify_quote(val, v.get("quote", ""), e)
+        cur_ok = k != "price" or str(v.get("currency", "USD")).upper() in ("USD", "US$", "$")
+        if ok and cur_ok:
+            verified[k] = {"value": val, "evidence": e, "quote": v["quote"]}
+            step(f"Verified {k} = {val:,.4g} in {e['id']} ({e['title']})")
+        else:
+            why = "not in USD" if ok else "quote not found in the source text"
+            step(f"Rejected AI value for {k} ({why}); it will be an assumption instead")
+
+    # 4. build the pack
+    pack = build_pack(service, geography, base_year, plan, seg_counts, verified, ev)
+    step("Market pack built. The engine has calculated the TAM.")
+    return {"pack": pack, "log": log, "evidence": ev.items, "provider": provider}
+
+
+def _rng(x, default):
+    try:
+        lo, v, hi = sorted(float(a) for a in x)
+        return lo, v, hi
+    except Exception:
+        return default
+
+
+def build_pack(service, geography, base_year, plan, seg_counts, verified, ev) -> dict:
+    used: dict[str, dict] = {}
+
+    def src(e):
+        sid = f"R{len(used) + 1}" if e["id"] not in used else used[e["id"]]["id"]
+        used.setdefault(e["id"], {"id": sid, "title": e["title"], "publisher": e["kind"], "url": e["url"],
+                                  "published": e["published"] or "n/a", "accessed": e["accessed"],
+                                  "fact": e["text"][:160] if e["kind"] == "World Bank" else ""})
+        return used[e["id"]]["id"]
+
+    unit = plan.get("unit_name") or "unit"
+    unit_one = unit[:-1] if unit.endswith("s") and len(unit) > 3 else unit
+    buyer = plan.get("buyer_name") or "buyers"
+    segments = []
+    for s in plan.get("segments", [])[:3]:
+        sid = s["id"]
+        if sid in seg_counts:
+            c = seg_counts[sid]
+            count = {"label": f"{s.get('name')}: number of {buyer}", "value": c["value"], "low": c["value"], "high": c["value"],
+                     "unit": buyer, "type": "sourced" if c["share"] == 1 else "derived", "source_id": src(c["evidence"]),
+                     "note": f"{c['evidence']['title']}" + (f" × {c['share']:.0%} (AI-chosen share: check it)" if c["share"] != 1 else "")}
+        elif f"count.{sid}" in verified:
+            v = verified[f"count.{sid}"]
+            sid_src = src(v["evidence"])
+            used[v["evidence"]["id"]]["fact"] = v["quote"]
+            count = {"label": f"{s.get('name')}: number of {buyer}", "value": v["value"], "low": v["value"] * 0.9,
+                     "high": v["value"] * 1.1, "unit": buyer, "type": "sourced", "source_id": sid_src,
+                     "note": f"Found by live research, quote verified: “{v['quote']}”"}
+        else:
+            count = {"label": f"{s.get('name')}: number of {buyer}", "value": None, "low": None, "high": None, "unit": buyer,
+                     "type": "missing", "source_id": None, "note": "Missing: live research found no verifiable count. Add one."}
+        b_lo, b_v, b_hi = _rng(s.get("buy_share"), (0.1, 0.3, 0.5))
+        u_lo, u_v, u_hi = _rng(s.get("units_per_buyer"), (0.5, 1, 2))
+        segments.append({
+            "id": sid, "name": str(s.get("name", sid))[:60], "count": count,
+            "need_share": {"label": "Share that buys", "value": min(b_v, 1), "low": min(b_lo, 1), "high": min(b_hi, 1),
+                           "unit": "share", "type": "assumption", "source_id": None, "note": "AI estimate: check it."},
+            "fte_per_firm": {"label": f"{unit} per buyer per year", "value": u_v, "low": u_lo, "high": u_hi,
+                             "unit": unit, "type": "assumption", "source_id": None, "note": "AI estimate: check it."}})
+    p_lo, p_v, p_hi = _rng(plan.get("price_guess_usd"), (1, 2, 3))
+    if "price" in verified:
+        v = verified["price"]
+        sid_src = src(v["evidence"])
+        used[v["evidence"]["id"]]["fact"] = v["quote"]
+        price = {"label": f"Price per {unit_one} (USD)", "value": v["value"], "low": min(p_lo, v["value"]), "high": max(p_hi, v["value"]),
+                 "unit": "USD", "type": "sourced", "source_id": sid_src, "note": f"Found by live research: “{v['quote']}”"}
+    else:
+        price = {"label": f"Price per {unit_one} (USD)", "value": p_v, "low": p_lo, "high": p_hi, "unit": "USD",
+                 "type": "assumption", "source_id": None, "note": "AI estimate: no verifiable price found. Check it."}
+    # context sources (Wikipedia/web pages read but not used for a number) are listed too
+    for e in ev.items:
+        if e["id"] not in used and e["kind"] != "World Bank":
+            src(e)
+    slug = re.sub(r"[^a-z0-9]+", "-", f"{service}-{geography}".lower()).strip("-")[:40]
+    pack = {
+        "id": f"research-{slug}", "service": service.strip().capitalize(), "service_definition": plan.get("service_definition", ""),
+        "geography": geography.strip().title(), "currency": "USD", "base_year": base_year, "units": "USD per year",
+        "unit_name": unit, "buyer_name": buyer,
+        "method_text": f"TAM = {buyer} x share that buys x {unit} per buyer per year x price per {unit}",
+        "pack_status": "Built by live AI research: check the AI estimates before presenting",
+        "shared": {"unit_price": price},
+        "segments": segments,
+        "topdown": {},  # no labour-pool cross-check for researched markets
+        "sam_som": {"serviceable_share": {"label": "SAM: share you can serve today", "value": 0.5, "low": 0.3, "high": 0.7,
+                                          "unit": "share", "type": "assumption", "source_id": None, "note": "Assumption."},
+                    "obtainable_share": {"label": "SOM: share winnable in 3 years", "value": 0.05, "low": 0.02, "high": 0.1,
+                                         "unit": "share", "type": "assumption", "source_id": None, "note": "Assumption."}},
+        "known_issues": ["Built by live AI research: shares and units per buyer are AI estimates, labelled as assumptions.",
+                         "Numbers marked sourced were checked: the quoted sentence and number were found in the retrieved page."],
+        "sources": list(used.values()),
+    }
+    for s in pack["sources"]:
+        if not s["fact"]:
+            s["fact"] = "Background reading (not used for a number)"
+    return pack

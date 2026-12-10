@@ -81,16 +81,23 @@ def to_excel(pack: dict, overrides: dict | None, mc: dict) -> bytes:
 
     # ---- Bottom-up
     wbu = wb.create_sheet("Bottom-up")
-    wbu["A1"] = "Method A: bottom-up.  TAM = firms x need share x FTE per firm x price per FTE"
+    wbu["A1"] = p.get("method_text", "Method A: bottom-up.  TAM = firms x need share x FTE per firm x price per FTE")
     wbu["A1"].font = Font(name=F, bold=True, size=13, color=TEAL)
-    wbu["A2"] = "Price per FTE (base)"
-    wbu["C2"] = f"={ref('shared.onshore_wage')}*{ref('shared.offshore_price_ratio')}"
-    wbu["A3"], wbu["C3"] = "Price per FTE (low)", f"={ref('shared.onshore_wage', 'D')}*{ref('shared.offshore_price_ratio', 'D')}"
-    wbu["A4"], wbu["C4"] = "Price per FTE (high)", f"={ref('shared.onshore_wage', 'E')}*{ref('shared.offshore_price_ratio', 'E')}"
+    if "shared.unit_price" in defs:
+        unit = p.get("unit_name", "unit")
+        wbu["A2"], wbu["C2"] = f"Price per {unit} (base)", f"={ref('shared.unit_price')}"
+        wbu["A3"], wbu["C3"] = f"Price per {unit} (low)", f"={ref('shared.unit_price', 'D')}"
+        wbu["A4"], wbu["C4"] = f"Price per {unit} (high)", f"={ref('shared.unit_price', 'E')}"
+    else:
+        wbu["A2"] = "Price per FTE (base)"
+        wbu["C2"] = f"={ref('shared.onshore_wage')}*{ref('shared.offshore_price_ratio')}"
+        wbu["A3"], wbu["C3"] = "Price per FTE (low)", f"={ref('shared.onshore_wage', 'D')}*{ref('shared.offshore_price_ratio', 'D')}"
+        wbu["A4"], wbu["C4"] = "Price per FTE (high)", f"={ref('shared.onshore_wage', 'E')}*{ref('shared.offshore_price_ratio', 'E')}"
     for c in ("C2", "C3", "C4"):
         wbu[c].number_format = money
         wbu[c].font = green
-    header(wbu, 6, ["Segment", "Firms", "Need share", "FTE per firm", "Addressable firms", "FTEs", "TAM base", "TAM low (all low)", "TAM high (all high)"])
+    u_, b_ = p.get("unit_name", "FTE"), p.get("buyer_name", "firms").capitalize()
+    header(wbu, 6, ["Segment", b_, "Share that buys", f"{u_} per buyer", f"Buying {b_.lower()}", f"Total {u_}", "TAM base", "TAM low (all low)", "TAM high (all high)"])
     first = 7
     for i, seg in enumerate(p["segments"]):
         rr = first + i
@@ -122,10 +129,11 @@ def to_excel(pack: dict, overrides: dict | None, mc: dict) -> bytes:
                          "The P10-P90 range on the Summary sheet is the realistic range.").font = Font(name=F, italic=True, size=9)
 
     # ---- Top-down
+    has_td = "td.analyst_jobs" in row_of
     wtd = wb.create_sheet("Top-down")
     wtd["A1"] = "Method B: top-down labour pool (cross-check)"
     wtd["A1"].font = Font(name=F, bold=True, size=13, color=TEAL)
-    rows = [("Analyst jobs", f"={ref('td.analyst_jobs')}", "#,##0"),
+    rows = [] if not has_td else [("Analyst jobs", f"={ref('td.analyst_jobs')}", "#,##0"),
             ("x share in target industries", f"={ref('td.target_industry_share')}", "0.0%"),
             ("x share of work outsourceable", f"={ref('td.outsourceable_share')}", "0.0%"),
             ("Outsourceable FTEs", "=B3*B4*B5", "#,##0"),
@@ -136,6 +144,8 @@ def to_excel(pack: dict, overrides: dict | None, mc: dict) -> bytes:
         c = wtd.cell(i, 2, f)
         c.number_format = nf
         c.font = green if "!" in f else (bold if i in (6, 8) else black)
+    if not has_td:
+        wtd["A3"], wtd["B8"] = "No top-down cross-check for this market.", 0
     wtd["A10"] = "If analyst jobs is blank (missing), the top-down TAM shows as zero: the cross-check is not available for this market."
     wtd["A10"].font = Font(name=F, italic=True, size=9)
     wtd.column_dimensions["A"].width = 36
@@ -317,11 +327,17 @@ def to_pdf(pack: dict, overrides: dict | None, mc: dict, logo_path: str | None =
     # formula line
     st = ParagraphStyle("b", fontName="Helvetica", fontSize=8, leading=10.5, textColor=navy)
     stb = ParagraphStyle("h", fontName="Helvetica-Bold", fontSize=9.5, leading=12, textColor=teal)
-    para = Paragraph(
-        "<b>Method.</b> TAM = Σ segments (firms × share with an outsourceable need × FTE of work per firm) × price per FTE, "
-        f"where price per FTE = onshore analyst wage × outsourced price ratio = <b>{fmt_money(bu['price_per_fte'], cur)}</b>. "
-        "Cross-check: analyst jobs × share in target industries × share outsourceable × price per FTE. "
-        "All arithmetic is plain Python (reproduced in the Excel export); AI is used only to read questions, explain and challenge.", st)
+    if "shared.unit_price" in res["values"]:
+        u_, b_ = p.get("unit_name", "unit"), p.get("buyer_name", "buyers")
+        mtxt = (f"<b>Method.</b> TAM = Σ segments ({b_} × share that buys × {u_} per buyer per year) × price per {u_} "
+                f"(<b>{fmt_money(bu['price_per_fte'], cur)}</b>). Inputs found by live AI research are labelled with their source; "
+                "all arithmetic is plain Python, reproduced in the Excel export.")
+    else:
+        mtxt = ("<b>Method.</b> TAM = Σ segments (firms × share with an outsourceable need × FTE of work per firm) × price per FTE, "
+                f"where price per FTE = onshore analyst wage × outsourced price ratio = <b>{fmt_money(bu['price_per_fte'], cur)}</b>. "
+                "Cross-check: analyst jobs × share in target industries × share outsourceable × price per FTE. "
+                "All arithmetic is plain Python (reproduced in the Excel export); AI is used only to read questions, explain and challenge.")
+    para = Paragraph(mtxt, st)
     _, ph = para.wrap(W - 24 * mm, 30 * mm)
     para.drawOn(c, 12 * mm, y0 - 4 * mm - ph)
 

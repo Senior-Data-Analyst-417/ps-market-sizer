@@ -22,9 +22,11 @@ PROVIDERS = [
     # (base url like https://<resource>.openai.azure.com/openai/v1/). Set CUSTOM_AI_BASE_URL too.
     ("Company AI endpoint", "CUSTOM_AI_KEY", None, "gpt-4.1-mini", "CUSTOM_AI_MODEL"),
     ("GitHub Models", "GITHUB_TOKEN", "https://models.github.ai/inference", "openai/gpt-4.1-mini", "GITHUB_MODEL"),
+    ("GitHub Models (backup endpoint)", "GITHUB_TOKEN", "https://models.inference.ai.azure.com", "gpt-4o-mini", "GITHUB_LEGACY_MODEL"),
     ("Groq", "GROQ_API_KEY", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "GROQ_MODEL"),
-    ("Google Gemini", "GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/openai/", "gemini-flash-latest", "GEMINI_MODEL"),
+    ("Google Gemini", "GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-flash-latest", "GEMINI_MODEL"),
 ]
+LAST_ERRORS: list[str] = []   # most recent provider failures, shown on the Help page
 
 GUARDRAILS = (
     "You are the PS Market Analyst inside Preferred Square's market sizing tool. "
@@ -70,24 +72,60 @@ def status() -> dict:
             "model": c[0][3] if c else "built-in", "chain": [x[0] for x in c] + ["Offline rules"]}
 
 
+def _strip_url(text: str) -> str:
+    return _URL.sub("", text)
+
+
+def _post(name: str, key: str, url: str, model: str, messages: list[dict], json_mode: bool,
+          max_tokens: int, temperature: float) -> str:
+    """One chat-completions call over plain HTTPS. Raises RuntimeError with a readable reason."""
+    import requests
+    payload = {"model": model, "messages": messages, "max_tokens": max_tokens, "temperature": temperature}
+    if json_mode:
+        payload["response_format"] = {"type": "json_object"}
+    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
+    r = requests.post(url.rstrip("/") + "/chat/completions", headers=headers, json=payload, timeout=45)
+    if r.status_code == 400 and json_mode:  # some models refuse response_format: retry without it
+        payload.pop("response_format")
+        r = requests.post(url.rstrip("/") + "/chat/completions", headers=headers, json=payload, timeout=45)
+    if r.status_code != 200:
+        raise RuntimeError(f"HTTP {r.status_code}: {r.text[:180]}")
+    try:
+        data = r.json()
+        content = data["choices"][0]["message"]["content"]
+    except Exception:
+        raise RuntimeError(f"unexpected reply: {r.text[:180]}")
+    if not content:
+        raise RuntimeError("empty reply (possibly filtered)")
+    return content
+
+
 def complete(messages: list[dict], json_mode: bool = False, max_tokens: int = 800,
              temperature: float = 0.2) -> tuple[str, str]:
     """Return (text, provider_label). Raises AIUnavailable when every provider fails."""
     errors = []
     for name, key, url, model in configured():
         try:
-            from openai import OpenAI
-            client = OpenAI(base_url=url, api_key=key, timeout=30, max_retries=1)
-            kw = dict(model=model, messages=messages, max_tokens=max_tokens, temperature=temperature)
-            if json_mode:
-                kw["response_format"] = {"type": "json_object"}
             t0 = time.time()
-            r = client.chat.completions.create(**kw)
-            text = r.choices[0].message.content or ""
+            text = _post(name, key, url, model, messages, json_mode, max_tokens, temperature)
             return text, f"{name} · {model} · {time.time() - t0:.1f}s"
-        except Exception as e:  # try next provider
-            errors.append(f"{name}: {type(e).__name__}")
+        except Exception as e:  # try the next provider
+            errors.append(f"{name}: {str(e)[:200]}")
+    LAST_ERRORS[:] = errors
     raise AIUnavailable("; ".join(errors) or "no AI key configured")
+
+
+def test_connection() -> list[dict]:
+    """Ping every configured provider; used by the Help page."""
+    out = []
+    for name, key, url, model in configured():
+        t0 = time.time()
+        try:
+            text = _post(name, key, url, model, [{"role": "user", "content": "Reply with the single word OK."}], False, 5, 0)
+            out.append({"provider": name, "model": model, "ok": True, "detail": f"answered '{text.strip()[:20]}' in {time.time() - t0:.1f}s"})
+        except Exception as e:
+            out.append({"provider": name, "model": model, "ok": False, "detail": str(e)[:300]})
+    return out
 
 
 def _json(text: str) -> dict:
@@ -155,7 +193,12 @@ def parse_question_offline(q: str, catalogue: list[dict]) -> dict:
             segs += [name for sid, name in zip(pack["segment_ids"], pack["segments"]) if sid in ids]
     yr = re.search(r"\b(20[1-3]\d)\b", q)
     is_service = any(w in text for w in ("model", "valuation", "financial", "analyst", "research", "fp&a"))
+    if not is_service:
+        return {"pack_id": None, "geography": geo or "", "segments": [], "base_year": int(yr.group(1)) if yr else 2025,
+                "service_match": False, "service_text": q.strip()[:80], "geography_text": geo or "",
+                "reasoning": "Keyword match (offline mode): no ready-made market covers this service.", "provider": "Offline rules"}
     return {"pack_id": pack["id"], "geography": pack["geography"], "segments": sorted(set(segs)) or pack["segments"],
+            "service_text": "financial modelling", "geography_text": geo or "",
             "base_year": int(yr.group(1)) if yr else pack["base_year"],
             "service_match": is_service,
             "reasoning": "Keyword match (offline mode)." + ("" if geo else " No geography found, defaulted to the first pack.")
@@ -164,28 +207,38 @@ def parse_question_offline(q: str, catalogue: list[dict]) -> dict:
 
 
 def parse_question(q: str, catalogue: list[dict]) -> dict:
+    """Map a question to a market pack, or say no pack fits (then the app offers live research)."""
     prompt = (
-        "Map the user's market-sizing question onto one of the available market packs.\n"
+        "Read the user's market-sizing question.\n"
         f"AVAILABLE PACKS: {json.dumps(catalogue)}\n"
         f"QUESTION: {q}\n"
-        "Reply as JSON: {\"pack_id\": str, \"segments\": [segment names copied exactly from that pack that the question targets; "
-        "all segments if none is named], \"base_year\": int, \"service_match\": bool (false if the question is about a different service "
-        "than the pack offers), \"reasoning\": one or two plain sentences, \"suggested_definition\": one sentence defining the service precisely}"
+        "Reply as JSON: {\"service_text\": the product or service being sized, in a few words, "
+        "\"geography_text\": the country or region named (or \"\" if none), "
+        "\"customer_text\": the target customers named (or \"\" if none), "
+        "\"base_year\": int (default 2025), "
+        "\"pack_id\": the id of the pack whose service AND geography both match, or null if none matches, "
+        "\"segments\": [segment names copied exactly from that pack that the question targets; all if none named; [] if pack_id is null], "
+        "\"reasoning\": one plain sentence}"
     )
     try:
         text, prov = complete([{"role": "system", "content": GUARDRAILS}, {"role": "user", "content": prompt}], json_mode=True)
         d = _json(text)
+        if not isinstance(d, dict):
+            raise ValueError("reply was not a JSON object")
         ids = {c["id"]: c for c in catalogue}
-        if d.get("pack_id") not in ids:
-            raise ValueError("unknown pack")
-        valid = set(ids[d["pack_id"]]["segments"])
-        d["segments"] = [s for s in d.get("segments", []) if s in valid] or ids[d["pack_id"]]["segments"]
-        d["geography"] = ids[d["pack_id"]]["geography"]
+        pid = d.get("pack_id")
+        d["service_match"] = pid in ids
+        if pid in ids:
+            valid = set(ids[pid]["segments"])
+            d["segments"] = [s_ for s_ in (d.get("segments") or []) if s_ in valid] or ids[pid]["segments"]
+            d["geography"] = ids[pid]["geography"]
+        else:
+            d["pack_id"], d["segments"], d["geography"] = None, [], d.get("geography_text") or ""
         d["provider"] = prov
         return d
     except Exception as e:
         out = parse_question_offline(q, catalogue)
-        out["reasoning"] += f" (AI unavailable: {str(e)[:80]})"
+        out["reasoning"] += f" (AI unavailable: {str(e)[:120]})"
         return out
 
 
