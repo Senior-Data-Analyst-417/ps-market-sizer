@@ -52,7 +52,7 @@ streamlit run app.py
 ```
 The app works with no AI key, using offline rules. To turn on the AI, copy `.streamlit/secrets.toml.example` to `.streamlit/secrets.toml` and add a key (see section 5).
 
-Run the checks: `python -m pytest -q` (13 tests compare the engine with hand calculations).
+Run the checks: `python -m pytest -q` (14 tests: the engine against hand calculations, plus the AI guardrails).
 
 ## 4. Put it online for free (Streamlit Community Cloud)
 
@@ -88,11 +88,11 @@ Model names can be changed with `GITHUB_MODEL`, `GROQ_MODEL`, `GEMINI_MODEL` and
 - The AI only sees the model's own inputs and sources.
 - It is told never to invent figures, sources or URLs.
 - What-if changes it proposes are checked, then calculated by the engine.
-- Drafted market packs have every count set to *missing*, and any URL is removed.
+- Researched numbers are kept only if the quoted sentence and number are found in the fetched page.
 
 ## 6. Add a new market (reuse)
 
-- **In the app:** AI Analyst → **Draft a new market**. Fill in the missing counts in Assumptions, then Export → JSON.
+- **In the app:** open **Live AI research**, or ask about a new market on **Start here**. Check the assumptions, then download the JSON market pack from **Downloads**.
 - **Permanently:** copy `data/packs/fin_modelling_usa.json`, change the segments, inputs and sources, and save it in `data/packs/`. The app loads every JSON file there and checks it on start: a sourced input with no source, or low > high, stops the app with a clear message.
 
 ## 7. Project structure
@@ -101,7 +101,8 @@ Model names can be changed with `GITHUB_MODEL`, `GROQ_MODEL`, `GEMINI_MODEL` and
 app.py                  Streamlit user interface
 tam/engine.py           all calculations (bottom-up, top-down, SAM/SOM, Monte Carlo, tornado, flags)
 tam/packs.py            loads and validates market packs
-tam/ai.py               AI provider chain, prompts, guardrails, offline fallback
+tam/ai.py               AI provider chain, prompts, guardrails, offline fallback, connection test
+tam/research.py         live AI research (World Bank, Wikipedia, optional web search) with quote checks
 tam/exports.py          Excel (formulas), PDF one-pager, agent knowledge file
 tam/theme.py            Preferred Square colours and styles
 data/packs/*.json       market packs: inputs, ranges, evidence type, sources with links and dates
