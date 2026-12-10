@@ -1,0 +1,68 @@
+{
+  "id": "fin-modelling-uk",
+  "service": "Outsourced financial modelling & valuation services",
+  "service_definition": "Recurring, outsourced analyst work on financial models, valuations, investment memos and portfolio monitoring, delivered by an offshore or nearshore provider and priced per dedicated analyst-equivalent (FTE).",
+  "geography": "United Kingdom",
+  "currency": "USD",
+  "base_year": 2025,
+  "units": "USD per year (nominal, base-year prices)",
+  "pack_status": "Partial: firm counts sourced; UK wage and top-down inputs missing (US proxy used)",
+  "shared": {
+    "onshore_wage": {
+      "label": "Onshore analyst cost (US proxy)",
+      "value": 102740, "low": 85000, "high": 102740,
+      "unit": "USD per year", "type": "proxy", "source_id": "S5",
+      "note": "Proxy: US BLS median used because no UK figure was sourced. Replace with an ONS ASHE figure converted to USD."
+    },
+    "offshore_price_ratio": {
+      "label": "Outsourced price as % of onshore analyst cost",
+      "value": 0.35, "low": 0.25, "high": 0.50,
+      "unit": "share", "type": "assumption", "source_id": null,
+      "note": "Assumption, same as the US pack."
+    }
+  },
+  "segments": [
+    {
+      "id": "alt", "name": "Alternative fund managers (PE, RE, hedge)",
+      "count": {"label": "Firms permitted to manage unauthorised AIFs", "value": 1180, "low": 1180, "high": 1180, "unit": "firms", "type": "sourced", "source_id": "U2", "note": "FCA FOI10026 (March 2023). Data is more than 2 years old."},
+      "need_share": {"label": "Share with an outsourceable modelling need", "value": 0.60, "low": 0.40, "high": 0.80, "unit": "share", "type": "assumption", "source_id": null, "note": "Assumption."},
+      "fte_per_firm": {"label": "Outsourceable work per firm", "value": 1.5, "low": 0.75, "high": 3.0, "unit": "FTE", "type": "assumption", "source_id": null, "note": "Assumption."}
+    },
+    {
+      "id": "im", "name": "Other investment managers",
+      "count": {"label": "Firms with 'managing investments' permission, less AIF managers", "value": 1141, "low": 1000, "high": 1141, "unit": "firms", "type": "derived", "source_id": "U2", "note": "Derived: 2,321 firms managing investments minus 1,180 managing unauthorised AIFs (FCA, March 2023). Permissions overlap, so this is approximate."},
+      "need_share": {"label": "Share with an outsourceable modelling need", "value": 0.25, "low": 0.10, "high": 0.40, "unit": "share", "type": "assumption", "source_id": null, "note": "Assumption."},
+      "fte_per_firm": {"label": "Outsourceable work per firm", "value": 0.5, "low": 0.25, "high": 1.0, "unit": "FTE", "type": "assumption", "source_id": null, "note": "Assumption."}
+    },
+    {
+      "id": "bank", "name": "Investment banks & advisory boutiques",
+      "count": {"label": "UK corporate finance / advisory firms", "value": null, "low": null, "high": null, "unit": "firms", "type": "missing", "source_id": null, "note": "Missing: no public count sourced yet. Try the FCA register by permission, or ask the AI analyst where to look."},
+      "need_share": {"label": "Share with an outsourceable modelling need", "value": 0.40, "low": 0.20, "high": 0.60, "unit": "share", "type": "assumption", "source_id": null, "note": "Assumption."},
+      "fte_per_firm": {"label": "Outsourceable work per firm", "value": 1.0, "low": 0.5, "high": 2.0, "unit": "FTE", "type": "assumption", "source_id": null, "note": "Assumption."}
+    },
+    {
+      "id": "corp", "name": "Large corporates (250+ employees)",
+      "count": {"label": "UK private-sector businesses with 250+ employees", "value": 8335, "low": 8335, "high": 8335, "unit": "firms", "type": "sourced", "source_id": "U1", "note": "Business population estimates, start of 2025."},
+      "need_share": {"label": "Share with an outsourceable modelling need", "value": 0.30, "low": 0.15, "high": 0.45, "unit": "share", "type": "assumption", "source_id": null, "note": "Assumption."},
+      "fte_per_firm": {"label": "Outsourceable work per firm", "value": 0.5, "low": 0.25, "high": 1.0, "unit": "FTE", "type": "assumption", "source_id": null, "note": "Assumption."}
+    }
+  ],
+  "topdown": {
+    "analyst_jobs": {"label": "UK financial analyst jobs", "value": null, "low": null, "high": null, "unit": "jobs", "type": "missing", "source_id": null, "note": "Missing: source from ONS Annual Survey of Hours and Earnings (SOC 2422)."},
+    "target_industry_share": {"label": "Share of analysts in target industries", "value": 0.47, "low": 0.40, "high": 0.55, "unit": "share", "type": "proxy", "source_id": "S5", "note": "Proxy: US BLS industry mix."},
+    "outsourceable_share": {"label": "Share of analyst work that is outsourceable", "value": 0.05, "low": 0.02, "high": 0.10, "unit": "share", "type": "assumption", "source_id": null, "note": "Assumption."}
+  },
+  "sam_som": {
+    "serviceable_share": {"label": "SAM: share of TAM PS can serve today", "value": 0.60, "low": 0.40, "high": 0.80, "unit": "share", "type": "assumption", "source_id": null, "note": "Assumption."},
+    "obtainable_share": {"label": "SOM: share of SAM winnable in 3 years", "value": 0.05, "low": 0.02, "high": 0.10, "unit": "share", "type": "assumption", "source_id": null, "note": "Assumption."}
+  },
+  "known_issues": [
+    "FCA permission counts are from March 2023 and permissions overlap.",
+    "No UK investment bank count and no UK analyst wage were sourced, so a US proxy is used."
+  ],
+  "sources": [
+    {"id": "U1", "title": "Business population estimates for the UK and regions 2025", "publisher": "Department for Business and Trade (GOV.UK)", "url": "https://www.gov.uk/government/statistics/business-population-estimates-2025/business-population-estimates-for-the-uk-and-regions-2025-statistical-release", "published": "2025-10", "accessed": "2026-12-10", "fact": "8,335 private-sector businesses with 250 or more employees at the start of 2025."},
+    {"id": "U2", "title": "FOI10026: Information on asset management firms (March 2023)", "publisher": "Financial Conduct Authority", "url": "https://www.fca.org.uk/freedom-information/information-asset-management-firms-march-2023", "published": "2023-03-21", "accessed": "2026-12-10", "fact": "2,321 firms hold 'managing investments'; 1,180 hold 'managing an unauthorised AIF'."},
+    {"id": "S5", "title": "Occupational Outlook Handbook: Financial Analysts", "publisher": "U.S. Bureau of Labor Statistics", "url": "https://www.bls.gov/ooh/business-and-financial/financial-analysts.htm", "published": "2026-08-27", "accessed": "2026-12-10", "fact": "Median US analyst wage $102,740 (May 2025); used as a proxy."}
+  ]
+}

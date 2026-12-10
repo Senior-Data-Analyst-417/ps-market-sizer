@@ -1,0 +1,62 @@
+{
+  "id": "fin-modelling-india",
+  "service": "Outsourced financial modelling & valuation services",
+  "service_definition": "Recurring, outsourced analyst work on financial models, valuations, investment memos and portfolio monitoring, bought by Indian investment firms and corporates from a specialist provider and priced per analyst-equivalent (FTE).",
+  "geography": "India",
+  "currency": "USD",
+  "base_year": 2025,
+  "units": "USD per year (nominal, base-year prices)",
+  "pack_status": "Partial: fund counts sourced (secondary); wage and corporate counts missing",
+  "shared": {
+    "onshore_wage": {
+      "label": "In-house analyst cost in India",
+      "value": 20000, "low": 12000, "high": 30000,
+      "unit": "USD per year", "type": "assumption", "source_id": null,
+      "note": "Assumption (unsourced). Replace with a published Indian salary survey figure."
+    },
+    "offshore_price_ratio": {
+      "label": "Outsourced price as % of in-house analyst cost",
+      "value": 0.70, "low": 0.50, "high": 0.90,
+      "unit": "share", "type": "assumption", "source_id": null,
+      "note": "Assumption: domestic outsourcing saves less than offshoring from the US."
+    }
+  },
+  "segments": [
+    {
+      "id": "aif", "name": "Alternative Investment Funds (AIFs)",
+      "count": {"label": "SEBI-registered AIFs", "value": 1849, "low": 1200, "high": 1849, "unit": "funds", "type": "proxy", "source_id": "I1", "note": "Proxy: SEBI counts funds, not managers, so this overstates firms. Low case assumes about 1,200 distinct managers."},
+      "need_share": {"label": "Share with an outsourceable modelling need", "value": 0.40, "low": 0.20, "high": 0.60, "unit": "share", "type": "assumption", "source_id": null, "note": "Assumption."},
+      "fte_per_firm": {"label": "Outsourceable work per firm", "value": 1.0, "low": 0.5, "high": 2.0, "unit": "FTE", "type": "assumption", "source_id": null, "note": "Assumption."}
+    },
+    {
+      "id": "pms", "name": "Portfolio management services (PMS)",
+      "count": {"label": "SEBI-registered portfolio managers", "value": 495, "low": 495, "high": 495, "unit": "firms", "type": "sourced", "source_id": "I2", "note": "Secondary source citing PMS Bazaar data, September 2025."},
+      "need_share": {"label": "Share with an outsourceable modelling need", "value": 0.30, "low": 0.15, "high": 0.45, "unit": "share", "type": "assumption", "source_id": null, "note": "Assumption."},
+      "fte_per_firm": {"label": "Outsourceable work per firm", "value": 0.5, "low": 0.25, "high": 1.0, "unit": "FTE", "type": "assumption", "source_id": null, "note": "Assumption."}
+    },
+    {
+      "id": "corp", "name": "Large corporates",
+      "count": {"label": "Large Indian companies", "value": null, "low": null, "high": null, "unit": "firms", "type": "missing", "source_id": null, "note": "Missing: source from the MCA company master data or NSE/BSE listed company counts."},
+      "need_share": {"label": "Share with an outsourceable modelling need", "value": 0.20, "low": 0.10, "high": 0.30, "unit": "share", "type": "assumption", "source_id": null, "note": "Assumption."},
+      "fte_per_firm": {"label": "Outsourceable work per firm", "value": 0.5, "low": 0.25, "high": 1.0, "unit": "FTE", "type": "assumption", "source_id": null, "note": "Assumption."}
+    }
+  ],
+  "topdown": {
+    "analyst_jobs": {"label": "Indian financial analyst jobs", "value": null, "low": null, "high": null, "unit": "jobs", "type": "missing", "source_id": null, "note": "Missing: no official occupation count sourced."},
+    "target_industry_share": {"label": "Share of analysts in target industries", "value": 0.47, "low": 0.40, "high": 0.55, "unit": "share", "type": "proxy", "source_id": null, "note": "Proxy: US BLS industry mix."},
+    "outsourceable_share": {"label": "Share of analyst work that is outsourceable", "value": 0.05, "low": 0.02, "high": 0.10, "unit": "share", "type": "assumption", "source_id": null, "note": "Assumption."}
+  },
+  "sam_som": {
+    "serviceable_share": {"label": "SAM: share of TAM PS can serve today", "value": 0.70, "low": 0.50, "high": 0.90, "unit": "share", "type": "assumption", "source_id": null, "note": "Assumption: home market, so most of the TAM is reachable."},
+    "obtainable_share": {"label": "SOM: share of SAM winnable in 3 years", "value": 0.05, "low": 0.02, "high": 0.10, "unit": "share", "type": "assumption", "source_id": null, "note": "Assumption."}
+  },
+  "known_issues": [
+    "AIF counts are funds, not managers; one manager can run many AIFs.",
+    "Indian analyst cost is an unsourced assumption.",
+    "Large corporate count is missing, so the TAM leaves out corporates until a value is entered."
+  ],
+  "sources": [
+    {"id": "I1", "title": "IICA Independent Directors Databank newsletter (citing SEBI data)", "publisher": "Indian Institute of Corporate Affairs", "url": "https://www.independentdirectorsdatabank.in/newsletter/2026/07/3/1524", "published": "2026-07", "accessed": "2026-12-10", "fact": "1,849 registered AIFs as of 31 March 2026, per SEBI data."},
+    {"id": "I2", "title": "PMS and AIFs emerge as India's new alpha engines", "publisher": "Business Today (citing PMS Bazaar)", "url": "https://www.businesstoday.in/personal-finance/investment/story/rs2343-lakh-cr-milestone-with-31-cagr-over-a-decade-pms-aifs-emerge-as-indias-new-alpha-engines-503253-2025-11-21", "published": "2025-11-21", "accessed": "2026-12-10", "fact": "495 SEBI-registered portfolio managers (September 2025)."}
+  ]
+}

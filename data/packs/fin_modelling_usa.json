@@ -1,0 +1,84 @@
+{
+  "id": "fin-modelling-usa",
+  "service": "Outsourced financial modelling & valuation services",
+  "service_definition": "Recurring, outsourced analyst work on financial models, valuations, investment memos and portfolio monitoring, delivered by an offshore or nearshore provider and priced per dedicated analyst-equivalent (FTE).",
+  "geography": "United States",
+  "currency": "USD",
+  "base_year": 2025,
+  "units": "USD per year (nominal, base-year prices)",
+  "pack_status": "Full: every count is sourced from a public regulator or statistics agency",
+  "shared": {
+    "onshore_wage": {
+      "label": "Median US financial & investment analyst wage",
+      "value": 102740, "low": 102740, "high": 102740,
+      "unit": "USD per year", "type": "sourced", "source_id": "S5",
+      "note": "BLS Occupational Outlook Handbook, median annual wage, May 2025. Used as the cost a client avoids per analyst."
+    },
+    "offshore_price_ratio": {
+      "label": "Outsourced price as % of onshore analyst cost",
+      "value": 0.35, "low": 0.25, "high": 0.50,
+      "unit": "share", "type": "assumption", "source_id": null,
+      "note": "Assumption: an offshore analyst-equivalent is billed at 25-50% of an onshore analyst's wage. Validate against PS pricing or client conversations."
+    }
+  },
+  "segments": [
+    {
+      "id": "pe", "name": "Private equity fund advisers",
+      "count": {"label": "SEC advisers to private equity funds", "value": 2047, "low": 2047, "high": 2047, "unit": "firms", "type": "sourced", "source_id": "S2", "note": "Form PF filers advising private equity funds, 2025 Q4."},
+      "need_share": {"label": "Share with an outsourceable modelling need", "value": 0.70, "low": 0.50, "high": 0.85, "unit": "share", "type": "assumption", "source_id": null, "note": "Assumption: most PE firms run deal models, valuations and portfolio monitoring every year."},
+      "fte_per_firm": {"label": "Outsourceable work per firm", "value": 2.0, "low": 1.0, "high": 4.0, "unit": "FTE", "type": "assumption", "source_id": null, "note": "Assumption: analyst-equivalents of work a provider could take on per firm."}
+    },
+    {
+      "id": "re", "name": "Real estate fund advisers",
+      "count": {"label": "SEC advisers to real estate funds", "value": 503, "low": 503, "high": 503, "unit": "firms", "type": "sourced", "source_id": "S2", "note": "Form PF filers advising real estate funds, 2025 Q4."},
+      "need_share": {"label": "Share with an outsourceable modelling need", "value": 0.60, "low": 0.40, "high": 0.80, "unit": "share", "type": "assumption", "source_id": null, "note": "Assumption: property-level cash-flow, waterfall and valuation models."},
+      "fte_per_firm": {"label": "Outsourceable work per firm", "value": 1.5, "low": 0.75, "high": 3.0, "unit": "FTE", "type": "assumption", "source_id": null, "note": "Assumption."}
+    },
+    {
+      "id": "hf", "name": "Hedge fund advisers",
+      "count": {"label": "SEC advisers to hedge funds", "value": 1875, "low": 1875, "high": 1875, "unit": "firms", "type": "sourced", "source_id": "S2", "note": "Form PF filers advising hedge funds, 2025 Q4."},
+      "need_share": {"label": "Share with an outsourceable modelling need", "value": 0.40, "low": 0.20, "high": 0.60, "unit": "share", "type": "assumption", "source_id": null, "note": "Assumption: fundamental and credit funds outsource research models; quant funds mostly do not."},
+      "fte_per_firm": {"label": "Outsourceable work per firm", "value": 1.0, "low": 0.5, "high": 2.0, "unit": "FTE", "type": "assumption", "source_id": null, "note": "Assumption."}
+    },
+    {
+      "id": "ria", "name": "Other SEC-registered investment advisers",
+      "count": {"label": "SEC advisers not reporting private funds", "value": 12391, "low": 11152, "high": 12391, "unit": "firms", "type": "derived", "source_id": "S1,S2", "note": "Derived: 16,544 SEC-registered advisers (S1) minus 4,153 private fund advisers (S2). Low case removes 10% for overlap and timing differences."},
+      "need_share": {"label": "Share with an outsourceable modelling need", "value": 0.15, "low": 0.05, "high": 0.25, "unit": "share", "type": "assumption", "source_id": null, "note": "Assumption: 92.8% of advisers employ 100 or fewer people (S1); only larger asset managers need recurring models."},
+      "fte_per_firm": {"label": "Outsourceable work per firm", "value": 0.3, "low": 0.1, "high": 0.5, "unit": "FTE", "type": "assumption", "source_id": null, "note": "Assumption."}
+    },
+    {
+      "id": "bd", "name": "Broker-dealers & investment banks",
+      "count": {"label": "FINRA member firms", "value": 3184, "low": 3184, "high": 3184, "unit": "firms", "type": "sourced", "source_id": "S3", "note": "FINRA-registered firms at end of 2025."},
+      "need_share": {"label": "Share with an outsourceable modelling need", "value": 0.40, "low": 0.20, "high": 0.60, "unit": "share", "type": "assumption", "source_id": null, "note": "Assumption: firms doing M&A advisory, capital raising or research."},
+      "fte_per_firm": {"label": "Outsourceable work per firm", "value": 1.0, "low": 0.5, "high": 2.0, "unit": "FTE", "type": "assumption", "source_id": null, "note": "Assumption."}
+    },
+    {
+      "id": "corp", "name": "Large corporates (500+ employees)",
+      "count": {"label": "US firms with 500+ employees", "value": 21041, "low": 21041, "high": 21041, "unit": "firms", "type": "sourced", "source_id": "S4", "note": "Census Statistics of U.S. Businesses 2022: 6,395,635 employer firms minus 6,374,594 with fewer than 500 employees (S6)."},
+      "need_share": {"label": "Share with an outsourceable modelling need", "value": 0.30, "low": 0.15, "high": 0.45, "unit": "share", "type": "assumption", "source_id": null, "note": "Assumption: corporate development, FP&A and impairment testing."},
+      "fte_per_firm": {"label": "Outsourceable work per firm", "value": 0.5, "low": 0.25, "high": 1.0, "unit": "FTE", "type": "assumption", "source_id": null, "note": "Assumption."}
+    }
+  ],
+  "topdown": {
+    "analyst_jobs": {"label": "US financial & investment analyst jobs", "value": 377200, "low": 377200, "high": 377200, "unit": "jobs", "type": "sourced", "source_id": "S5", "note": "BLS, jobs held in 2025."},
+    "target_industry_share": {"label": "Share of analysts in target industries", "value": 0.47, "low": 0.47, "high": 0.47, "unit": "share", "type": "derived", "source_id": "S5", "note": "Derived: securities & investments 24% + credit intermediation 12% + management of companies 11% (BLS largest employers)."},
+    "outsourceable_share": {"label": "Share of analyst work that is outsourceable", "value": 0.05, "low": 0.02, "high": 0.10, "unit": "share", "type": "assumption", "source_id": null, "note": "Assumption: the slice of analyst hours (model builds, updates, comps) a client would hand to a provider."}
+  },
+  "sam_som": {
+    "serviceable_share": {"label": "SAM: share of TAM PS can serve today", "value": 0.60, "low": 0.40, "high": 0.80, "unit": "share", "type": "assumption", "source_id": null, "note": "Assumption: excludes work needing on-site staff, security clearance or very small tickets."},
+    "obtainable_share": {"label": "SOM: share of SAM winnable in 3 years", "value": 0.05, "low": 0.02, "high": 0.10, "unit": "share", "type": "assumption", "source_id": null, "note": "Assumption: realistic 3-year market share."}
+  },
+  "known_issues": [
+    "Adviser counts by fund type overlap: one adviser may run PE, hedge and real estate funds, so private fund segments can double-count.",
+    "Form PF covers advisers with at least $150m in private fund assets; smaller private fund managers sit in the 'Other advisers' segment or are missed.",
+    "The corporate count is from 2022, the latest year with firm-size detail."
+  ],
+  "sources": [
+    {"id": "S1", "title": "2026 Investment Adviser Industry Snapshot (press release)", "publisher": "Investment Adviser Association & COMPLY", "url": "https://www.investmentadviser.org/iaatoday/press-release/2026-investment-adviser-industry-snapshot-shows-continued-growth-in-demand-for-adviser-services/", "published": "2026-06-03", "accessed": "2026-12-10", "fact": "16,544 SEC-registered investment advisers in 2025; 92.8% employ 100 or fewer people."},
+    {"id": "S2", "title": "Private Fund Statistics: Number of Funds and Advisers (2025 Q4)", "publisher": "U.S. Securities and Exchange Commission", "url": "https://www.sec.gov/data-research/data-visualizations/private-fund-statistics/private-funds-number-funds-advisers", "published": "2026-08-19", "accessed": "2026-12-10", "fact": "4,153 advisers report private funds; 2,047 advise PE funds, 1,875 hedge funds, 503 real estate funds."},
+    {"id": "S3", "title": "Four Insights From FINRA's 2026 Industry Snapshot", "publisher": "FINRA", "url": "https://www.finra.org/media-center/blog/four-insights-from-finras-2026-industry-snapshot", "published": "2026-06-01", "accessed": "2026-12-10", "fact": "3,184 FINRA member firms in 2025."},
+    {"id": "S4", "title": "Statistics of U.S. Businesses (SUSB) 2022 annual tables", "publisher": "U.S. Census Bureau", "url": "https://www.census.gov/data/tables/2022/econ/susb/2022-susb-annual.html", "published": "2025", "accessed": "2026-12-10", "fact": "21,041 employer firms with 500 or more employees (2022)."},
+    {"id": "S5", "title": "Occupational Outlook Handbook: Financial Analysts", "publisher": "U.S. Bureau of Labor Statistics", "url": "https://www.bls.gov/ooh/business-and-financial/financial-analysts.htm", "published": "2026-08-27", "accessed": "2026-12-10", "fact": "377,200 financial & investment analyst jobs (2025); median wage $102,740 (May 2025); largest employers: securities 24%, professional services 14%, credit intermediation 12%, management of companies 11%."},
+    {"id": "S6", "title": "Small Business Profile: United States 2025", "publisher": "U.S. SBA Office of Advocacy", "url": "https://advocacy.sba.gov/wp-content/uploads/2025/06/United_States_2025-State-Profile.pdf", "published": "2025-06", "accessed": "2026-12-10", "fact": "6,374,594 small employer firms (99.7% of employers), SUSB 2022."}
+  ]
+}
