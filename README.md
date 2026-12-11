@@ -71,7 +71,11 @@ The app tries the providers in this order and uses the first one that answers. I
 | 1 | Company endpoint, e.g. Azure OpenAI | `CUSTOM_AI_BASE_URL`, `CUSTOM_AI_KEY` | company |
 | 2 | Groq (recommended) | `GROQ_API_KEY` | free tier, no card |
 | 3 | Google Gemini | `GEMINI_API_KEY` | free tier |
-| 4 | Offline rules | none | free |
+| 4 | LLM7 (no sign-up) | none: works out of the box | free, ~30 requests/min |
+| 5 | Pollinations (no sign-up) | none | free, slower |
+| 6 | Offline rules | none | free |
+
+The no-sign-up services are open-source community projects. Only public market data and the user's question are sent to them. To switch them off, add `NO_SIGNUP_AI = "off"` to the secrets.
 
 GitHub Models is not used: GitHub retired it on 30 July 2026.
 

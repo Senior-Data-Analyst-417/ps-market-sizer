@@ -10,6 +10,7 @@ PACKS = load_all()
 def test_offline_parser_picks_geography_and_segments(monkeypatch):
     for k in ("GITHUB_TOKEN", "GROQ_API_KEY", "GEMINI_API_KEY", "CUSTOM_AI_KEY"):
         monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("NO_SIGNUP_AI", "off")
     r = ai.parse_question("TAM for financial modelling for UK hedge funds in 2025", catalogue(PACKS))
     assert r["pack_id"] == "fin-modelling-uk" and r["provider"] == "Offline rules"
     r = ai.parse_question("valuation outsourcing for US private equity", catalogue(PACKS))
@@ -19,6 +20,7 @@ def test_offline_parser_picks_geography_and_segments(monkeypatch):
 def test_offline_draft_is_valid_and_has_no_counts(monkeypatch):
     for k in ("GITHUB_TOKEN", "GROQ_API_KEY", "GEMINI_API_KEY", "CUSTOM_AI_KEY"):
         monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("NO_SIGNUP_AI", "off")
     p, prov = ai.draft_pack("Outsourced payroll", "Germany")
     assert not validate(p)
     assert all(s["count"]["value"] is None for s in p["segments"])

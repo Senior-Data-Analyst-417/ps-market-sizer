@@ -24,6 +24,10 @@ PROVIDERS = [
     ("Company AI endpoint", "CUSTOM_AI_KEY", None, "gpt-4.1-mini", "CUSTOM_AI_MODEL"),
     ("Groq", "GROQ_API_KEY", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "GROQ_MODEL"),
     ("Google Gemini", "GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-flash-latest", "GEMINI_MODEL"),
+    # No sign-up, no personal key (open-source community services; only public market data is sent).
+    # Turn them off with NO_SIGNUP_AI = "off" in the app's secrets.
+    ("LLM7 (no sign-up)", "@nosignup:unused", "https://api.llm7.io/v1", "gpt-4.1-nano-2025-04-14", "LLM7_MODEL"),
+    ("Pollinations (no sign-up)", "@nosignup:none", "https://text.pollinations.ai", "openai", "POLLINATIONS_MODEL"),
 ]
 LAST_ERRORS: list[str] = []   # most recent provider failures, shown on the Help page
 
@@ -57,8 +61,12 @@ def _setting(name: str) -> str | None:
 def configured() -> list[tuple[str, str, str, str]]:
     """Providers that have a key: (name, key, base_url, model)."""
     out = []
+    nosignup = str(_setting("NO_SIGNUP_AI") or "on").lower() not in ("off", "false", "0", "no")
     for name, key_name, url, default_model, model_name in PROVIDERS:
-        key = _setting(key_name)
+        if key_name.startswith("@nosignup:"):
+            key = key_name.split(":", 1)[1] if nosignup else None
+        else:
+            key = _setting(key_name)
         url = url or _setting("CUSTOM_AI_BASE_URL")
         if key and url:
             out.append((name, key, url, _setting(model_name) or default_model))
@@ -79,6 +87,17 @@ def _post(name: str, key: str, url: str, model: str, messages: list[dict], json_
           max_tokens: int, temperature: float) -> str:
     """One chat-completions call over plain HTTPS. Raises RuntimeError with a readable reason."""
     import requests
+    if "pollinations" in url:  # classic endpoint: POST messages, plain-text reply
+        msgs = list(messages)
+        if json_mode:
+            msgs = msgs + [{"role": "system", "content": "Reply with one valid JSON object only, no other text."}]
+        r = requests.post(url.rstrip("/") + "/", json={"messages": msgs, "model": model, "jsonMode": json_mode,
+                                                        "private": True}, timeout=60)
+        if r.status_code != 200:
+            raise RuntimeError(f"HTTP {r.status_code}: {r.text[:180]}")
+        if not r.text.strip():
+            raise RuntimeError("empty reply")
+        return r.text
     payload = {"model": model, "messages": messages, "max_tokens": max_tokens, "temperature": temperature}
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
