@@ -121,3 +121,24 @@ tests/                  automated checks
 - No paywalled data and no fabricated citations.
 - Proxies and assumptions are labelled, with ranges.
 - Known caveats ship inside each pack and appear in the app, PDF and Excel.
+
+## Methodology (summary)
+
+- **Bottom-up TAM** = Σ over customer segments of (number of buyers × share that buys in a year × units per buyer) × price per unit. For IT/BPO services the unit is one full-time analyst (FTE) and the price is the onshore wage × an offshore price ratio.
+- **Cross-check**: a top-down labour-pool or sales-volume check, plus a "share of household spending" sense check from the World Bank.
+- **Range**: Monte Carlo (3,000 draws over each input's low/base/high) gives P10 / P50 / P90. A tornado chart shows sensitivity to each input.
+- **SAM / SOM**: TAM × share you can serve today × share winnable in 3 years.
+- **Labels**: every input is tagged Sourced, Derived, Proxy, Assumption, Missing or Your input. Every sourced figure has a link, publisher and date. The live agent only accepts a number if its quote is found in the source page.
+- All arithmetic runs in Python (`tam/engine.py`) and in the Excel export as live formulas. The AI never calculates the TAM.
+
+## Sample output
+
+See `examples/`: `Example_TAM_USA_2025.pdf` (one-page summary), `.xlsx` (live formulas, sources, assumptions, sensitivity) and the agent knowledge file. Every market in the app can be exported the same way from **Downloads**.
+
+## Known limitations and next steps
+
+- Live research uses free public sources (World Bank, REST Countries, Wikipedia; Tavily if a key is added). Niche markets often lack a verifiable price or volume, so those inputs are labelled assumptions or AI benchmarks and should be checked.
+- Free AI providers (Groq / Gemini / Pollinations) can be slow or rate-limited; the app falls back down the chain and to offline rules.
+- The market library is stored on the free host's disk, so it resets when the app restarts.
+- Currency is USD; local-currency conversion and paid databases (Statista, IBISWorld) are not included.
+- Next: company Copilot / Azure OpenAI endpoint, more country packs, PPP/FX conversion, and saved user workspaces.

@@ -156,6 +156,11 @@ def answer_strip():
 
 FLOW = [("agent", "Ask", "🤖"), ("answer", "Answer", "📊"), ("test", "Adjust", "🎚️"),
         ("evidence", "Evidence", "🔍"), ("analyst", "Analyst", "💬")]
+FLOW_HELP = {"agent": "Ask the agent about a new market",
+             "answer": "See the TAM, its likely range and how it adds up, in charts",
+             "test": "Change prices, shares and customer types; the TAM updates instantly",
+             "evidence": "See every source link, date, label and the full arithmetic",
+             "analyst": "Ask the AI analyst to explain or challenge the estimate"}
 
 
 def flow_nav(cur: str, title: str = "Continue"):
@@ -167,14 +172,16 @@ def flow_nav(cur: str, title: str = "Continue"):
     box = st.container(key=f"flow_{cur}")
     cols = box.columns([1.15] + [1.25] * len(FLOW) + [1.6], gap="small", vertical_alignment="center")
     target = None
-    if cols[0].button("‹  Back", key=f"fl_{cur}_b", disabled=i == 0, width="stretch"):
+    if cols[0].button("Back", icon=":material/arrow_back:", key=f"fl_{cur}_b", disabled=i == 0, width="stretch",
+                      help=f"Go back to {FLOW[i - 1][1]}" if i else None):
         target = keys[i - 1]
     for j, (k, lab, ic) in enumerate(FLOW):
-        if cols[j + 1].button(f"{j + 1} · {lab}", key=f"fl_{cur}_{k}", width="stretch",
+        if cols[j + 1].button(f"{ic} {lab}", key=f"fl_{cur}_{k}", width="stretch", help=FLOW_HELP[k] + (" (you are here)" if j == i else ""),
                               type="primary" if j == i else "secondary", disabled=j == i):
             target = k
-    if cols[-1].button(f"Next: {nxt}  ›" if nxt else "Done ✓", key=f"fl_{cur}_n", disabled=nxt is None,
-                       type="primary", width="stretch"):
+    if cols[-1].button(f"Next: {nxt}" if nxt else "Done", icon=":material/arrow_forward:" if nxt else ":material/check:",
+                       key=f"fl_{cur}_n", disabled=nxt is None, type="primary", width="stretch",
+                       help=FLOW_HELP[keys[i + 1]] if nxt else None):
         target = keys[i + 1]
     if target:
         st.switch_page(PAGES[target])
@@ -680,10 +687,14 @@ def page_test():
         src = f" · source {d['source_id']}" if d.get("source_id") else ""
         st.markdown(f"<div class='ctl'>{T.badge(engine.effective_type(pack, path, M['overrides']))} "
                     f"<span class='small'>{rng}{src}</span></div>", unsafe_allow_html=True)
-        kw = dict(key=key, on_change=_on_change, args=(path, key), help=d.get("note"))
+        effect = ("Higher value → bigger TAM." if not path.startswith("ss.") else
+                  "Changes SAM/SOM only, not the TAM.")
+        kw = dict(key=key, on_change=_on_change, args=(path, key),
+                  help=f"{effect} {d.get('note') or ''}".strip())
         if unit == "share":
-            hi = 100.0 if path.startswith(("seg.", "ss.serv", "shared")) else 50.0
-            st.slider(label, 0.0, hi, step=0.5 if hi == 50 else 1.0, format="%.1f%%" if hi == 50 else "%.0f%%", **kw)
+            top = max(float(ss[key] or 0), (d.get("high") or 0) * 100) * 2.5
+            hi = next((h for h in (2.0, 5.0, 10.0, 20.0, 50.0, 100.0) if h >= top), 100.0)
+            st.slider(label, 0.0, hi, step=hi / 200, format="%.2f%%" if hi <= 5 else ("%.1f%%" if hi <= 20 else "%.0f%%"), **kw)
         elif unit == "FTE":
             st.slider(label, 0.0, 10.0, step=0.25, format="%.2f FTE", **kw)
         else:
@@ -694,31 +705,36 @@ def page_test():
     levers = [t["path"] for t in M["torn"][:4]]
     missing = [p_ for p_, v_ in base_vals.items() if v_ is None and p_ in defs]
     if missing:
-        st.markdown("##### 1 · Fill in missing data")
-        cols = st.columns(2, gap="large")
-        for i, p_ in enumerate(missing):
-            with cols[i % 2], st.container(border=True):
+        st.markdown("##### :material/error: Fill in missing data")
+        st.caption("These inputs could not be found. Type a value to complete the TAM.")
+    for r0 in range(0, len(missing), 2):
+        cols = st.columns(2, gap="medium")
+        for c_, p_ in zip(cols, missing[r0:r0 + 2]):
+            with c_, st.container(border=True):
                 control(p_)
-    st.markdown(f"##### {'2' if missing else '1'} · The 4 biggest levers")
-    st.caption("Chosen automatically: these inputs change the TAM the most.")
-    cols = st.columns(2, gap="large")
-    for i, p_ in enumerate(levers):
-        with cols[i % 2], st.container(border=True):
-            control(p_)
-    st.markdown(f"##### {'3' if missing else '2'} · From TAM to what you can win")
-    cols = st.columns(2, gap="large")
+    st.markdown("##### :material/tune: Biggest levers")
+    st.caption("The inputs that move the TAM most. Hover the ⓘ on each one to see what it does.")
+    for r0 in range(0, len(levers), 2):
+        cols = st.columns(2, gap="medium")
+        for c_, p_ in zip(cols, levers[r0:r0 + 2]):
+            with c_, st.container(border=True):
+                control(p_)
+    st.markdown("##### :material/target: From TAM to what you can win")
+    st.caption("SAM = the part you can serve today. SOM = the part you can realistically win in 3 years.")
+    cols = st.columns(2, gap="medium")
     for i, p_ in enumerate(["ss.serviceable_share", "ss.obtainable_share"]):
         with cols[i], st.container(border=True):
             control(p_)
     shown = set(levers) | set(missing) | {"ss.serviceable_share", "ss.obtainable_share"}
     rest = [p_ for p_ in defs if p_ not in shown]
-    with st.expander(f"All other inputs ({len(rest)})"):
-        cols = st.columns(2, gap="large")
-        for i, p_ in enumerate(rest):
-            with cols[i % 2]:
-                control(p_)
+    with st.expander(f"All other inputs ({len(rest)})", icon=":material/list:"):
+        for r0 in range(0, len(rest), 2):
+            cols = st.columns(2, gap="medium")
+            for c_, p_ in zip(cols, rest[r0:r0 + 2]):
+                with c_:
+                    control(p_)
     c1, c2 = st.columns([1, 3])
-    if c1.button("↺ Reset my changes", disabled=not M["overrides"], width="stretch"):
+    if c1.button("Reset my changes", icon=":material/restart_alt:", help="Put every input back to the agent's original value", disabled=not M["overrides"], width="stretch"):
         ss.overrides[pid] = {}
         st.rerun()
     if M["overrides"]:
