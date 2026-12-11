@@ -113,15 +113,8 @@ status = ai.status()
 
 # =========================================================================== shared pieces
 def header(title: str, intro: str = ""):
-    dot = T.AQUA if status["online"] else "#F4D25A"
-    st.markdown(f"""
-<div class="ps-band"><div class="left">
-  <img src="data:image/png;base64,{T.img_b64('ps_logo_on_teal.png')}" height="42"/>
-  <div class="divider"></div>
-  <div><div class="title">{title}</div><div class="sub">{intro}</div></div>
-</div>
-<div class="ps-chip"><span class="dot" style="background:{dot}"></span>AI: {status['provider']}</div></div>
-""", unsafe_allow_html=True)
+    st.markdown(f"<div class='ps-band'><div><div class='title'>{title}</div><div class='sub'>{intro}</div></div></div>",
+                unsafe_allow_html=True)
 
 
 def plot_layout(fig, h=340):
@@ -136,7 +129,7 @@ def market_line():
     p = M["pack"]
     who = "all customer types" if not M["subset"] else f"{len(p['segments'])} of {len(M['full']['segments'])} customer types"
     st.markdown(f"<div class='crumb'>Market: <b>{p['service']}</b> · <b>{p['geography']}</b> · {p['base_year']} · {who} "
-                f"&nbsp;<span class='small'>(change it on <b>Start here</b>)</span></div>", unsafe_allow_html=True)
+                "</div>", unsafe_allow_html=True)
 
 
 def answer_strip():
@@ -170,7 +163,6 @@ def page_start():
         with st.form("ask_form", border=False):
             q = st.text_input("Your question", placeholder=EXAMPLES[0], label_visibility="collapsed")
             go_ = st.form_submit_button("Find my market", type="primary")
-        st.caption("Examples: " + " · ".join(f"*{e}*" for e in EXAMPLES))
         if go_:
             if not q.strip():
                 st.warning("Type a question first.")
@@ -185,7 +177,6 @@ def page_start():
             if p_.get("pack_id"):
                 st.success(f"**Found it:** {PACKS[p_['pack_id']]['service']} in {p_['geography']}, "
                            f"{len(p_['segments'])} customer type(s). {p_.get('reasoning', '')}")
-                st.caption(f"Read by {p_['provider']}")
                 st.page_link(PAGES["answer"], label="See the answer", icon="➡️")
             else:
                 svc = p_.get("service_text") or "this market"
@@ -193,7 +184,6 @@ def page_start():
                 st.info(f"**No ready-made data for '{svc}'{' in ' + geo if geo else ''}.** "
                         "Live AI research can build it now from World Bank and Wikipedia data, checking every number it uses. "
                         f"{p_.get('reasoning', '')}")
-                st.caption(f"Read by {p_['provider']}")
                 if st.button("🌐 Research this market live (about 30–60 seconds)", type="primary"):
                     ss.research_req = {"service": svc, "geography": geo, "customers": p_.get("customer_text", ""), "auto": True}
                     st.switch_page(PAGES["research"])
@@ -206,18 +196,16 @@ def page_start():
         def _on_market():
             set_market(ss.w_market)
 
-        c1, c2 = st.columns([1, 1.4], gap="medium")
-        c1.selectbox("Market", ids, key="w_market", on_change=_on_market,
-                     format_func=lambda i: f"{PACKS[i]['geography']} · {PACKS[i]['service'].split(' services')[0]}")
+        st.selectbox("Market", ids, key="w_market", on_change=_on_market,
+                     format_func=lambda i: f"{PACKS[i]['geography']} · {PACKS[i]['service']}")
         names = [s["name"] for s in PACKS[ss.pack_id]["segments"]]
         ss["w_segs"] = ss.seg_sel.get(ss.pack_id, names)
 
         def _on_segs():
             ss.seg_sel[ss.pack_id] = ss.w_segs or names
 
-        c2.multiselect("Customer types to include", names, key="w_segs", on_change=_on_segs,
+        st.multiselect("Customer types to include", names, key="w_segs", on_change=_on_segs,
                        help="Remove the customer types you don't serve. Removing all of them shows the whole market.")
-        st.caption(PACKS[ss.pack_id].get("pack_status", ""))
         st.page_link(PAGES["answer"], label="See the answer", icon="➡️")
 
 
@@ -446,7 +434,6 @@ def page_evidence():
             fig.add_vline(x=x, line_dash="dash", line_color=colr, annotation_text=f"{lab} {money(x, cur)}", annotation_position="top")
         fig.update_xaxes(tickprefix="$", tickformat="~s")
         st.plotly_chart(plot_layout(fig, 280), width="stretch")
-        st.caption(f"Each uncertain input is drawn between its low and high values. Fixed seed ({mc['seed']}), so results repeat exactly.")
 
 
 # =========================================================================== PAGE: AI analyst
@@ -472,7 +459,6 @@ def page_analyst():
                 if f_ != fp:
                     st.warning("Inputs have changed since this was written. Click the button again to refresh it.")
                 st.markdown(text)
-                st.caption(f"Written by {prov}. All numbers come from the engine.")
     st.markdown("#### Ask a question or test a what-if")
     st.caption("Try: *What if private equity firms need 3 FTE each?* · *Which inputs are weakest?* · *Where does the biggest count come from?*")
     hist = ss.chat.setdefault(pid, [])
@@ -482,8 +468,8 @@ def page_analyst():
         for m in hist:
             with st.chat_message(m["role"], avatar="assets/ps_mark.png" if m["role"] == "assistant" else None):
                 st.markdown(m["content"])
-                if m.get("meta"):
-                    st.caption(m["meta"])
+                if m.get("meta") and "change applied" in m["meta"]:
+                    st.caption("Change applied. Undo it on Test assumptions.")
     prompt = st.chat_input("Ask about this market, or test a what-if")
     if prompt:
         hist.append({"role": "user", "content": prompt})
@@ -565,8 +551,6 @@ The engine does the maths.</div>""", unsafe_allow_html=True)
                                         "Excerpt": e["text"][:220]} for e in r["evidence"]]),
                          hide_index=True, width="stretch", column_config={"Link": st.column_config.LinkColumn(display_text="open ↗"),
                                                                           "Excerpt": st.column_config.TextColumn(width="large")})
-    if not has_web:
-        st.caption("Tip: add a free TAVILY_API_KEY in the app's secrets to search the whole web, not just Wikipedia.")
 
 
 # =========================================================================== PAGE: Quick calculator
@@ -715,5 +699,3 @@ with st.sidebar:
 <div class='small'>likely {money(M['mc']['p10'], M['cur'])}–{money(M['mc']['p90'], M['cur'])} · confidence {M['conf']['grade']}</div>
 {missing_html}</div>""", unsafe_allow_html=True)
 nav.run()
-st.markdown("<div class='small' style='text-align:center;margin-top:28px'>PS Market Sizer · Prism Sprint prototype · "
-            "estimates from public data and labelled assumptions, not audited figures</div>", unsafe_allow_html=True)
