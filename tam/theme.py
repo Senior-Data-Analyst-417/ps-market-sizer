@@ -55,7 +55,7 @@ h1, h2, h3, h4 {{ color: {NAVY}; letter-spacing: -0.01em; }}
 .kpi .sub {{ color: #5F6B6D; font-size: 0.8rem; }}
 .card {{ background: #fff; border: 1px solid #E1ECEA; border-radius: 14px; padding: 14px 18px; margin-bottom: 10px; }}
 .flag {{ border-left: 4px solid; padding: 6px 10px; margin: 4px 0; border-radius: 6px; font-size: 0.86rem; background: #fff; }}
-.flag.missing {{ border-color: {PINK}; }} .flag.stale {{ border-color: #F4D25A; }}
+.flag.missing {{ border-color: {PINK}; }} .flag.check {{ border-color: {PINK}; background: #FFF4F8; }} .flag.stale {{ border-color: #F4D25A; }}
 .flag.proxy {{ border-color: #B59525; }} .flag.caveat {{ border-color: #A4B8C4; }}
 .stTabs [data-baseweb="tab-list"] {{ gap: 4px; }}
 .stTabs [data-baseweb="tab"] {{ background: #fff; border: 1px solid #E1ECEA; border-radius: 10px 10px 0 0; padding: 8px 14px; }}

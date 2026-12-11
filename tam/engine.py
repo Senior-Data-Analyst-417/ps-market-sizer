@@ -243,9 +243,18 @@ def flags(pack: dict, overrides: dict | None = None, today_year: int = 2026) -> 
     for path, d in defs.items():
         if d.get("type") == "proxy" and not (overrides and path in overrides):
             out.append({"level": "proxy", "path": path, "text": f"Proxy used: {label_for(pack, path)}. {d.get('note', '')}".strip()})
+    ceil = pack.get("spend_ceiling")
+    if ceil and ceil.get("value"):
+        tam = bottom_up(pack, vals)["tam"]
+        share = tam / ceil["value"]
+        if share > 0.03:
+            out.append({"level": "check", "path": None,
+                        "text": f"Sense check: this TAM is {share:.1%} of all household spending in {pack['geography']} "
+                                f"(${ceil['value'] / 1e9:,.0f}B, World Bank). That is very high for one product: check the "
+                                "share that buys, the amount per buyer and the price."})
     for issue in pack.get("known_issues", []):
         out.append({"level": "caveat", "path": None, "text": issue})
-    order = {"missing": 0, "stale": 1, "proxy": 2, "caveat": 3}
+    order = {"missing": 0, "check": 1, "stale": 2, "proxy": 3, "caveat": 4}
     out.sort(key=lambda f: order[f["level"]])
     _ = src_by_id
     return out

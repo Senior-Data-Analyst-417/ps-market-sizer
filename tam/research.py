@@ -215,8 +215,9 @@ def research_market(service: str, geography: str, customers: str = "", base_year
         f", base year {base_year}. TAM = sum over segments of (buyers x share that buys in a year x units per purchasing buyer per year) "
         "x price per unit.\n"
         f"Allowed World Bank indicators for counting buyers: {json.dumps(WB_INDICATORS)}\n"
-        "RULES: (1) World Bank population indicators count PEOPLE. If the buyers are households, convert with share_of_indicator "
-        "(for example 1 / average household size, about 0.23 for India, 0.4 for the UK). "
+        "RULES: (1) World Bank population indicators count PEOPLE. share_of_indicator is the share of those PEOPLE who are in this "
+        "segment (e.g. rural share of the population), never a household conversion: the app converts people to households itself "
+        "using people_per_household. "
         "(2) buy_share is the share of those buyers who buy in a typical year: small for durable goods (cars about 0.01 to 0.05), "
         "large for everyday goods. Never 0. "
         "(3) units_per_buyer is how many units each PURCHASING buyer buys per year: at least 1 for durable goods "
@@ -225,6 +226,7 @@ def research_market(service: str, geography: str, customers: str = "", base_year
         "(5) Segments must not overlap (e.g. urban vs rural, not urban vs all adults).\n"
         "Reply as JSON: {\"service_definition\": one precise sentence, \"unit_name\": the unit bought, plural (e.g. 'cars', 'packs', 'subscriptions'), "
         "\"buyer_name\": who buys (e.g. 'people', 'households', 'firms'), "
+        "\"people_per_household\": average people per household in this country (e.g. 4.4 for India, 2.4 for the UK), "
         "\"segments\": [1 to 3 items: {\"id\": short slug, \"name\": segment name, "
         "\"count\": {\"type\": \"worldbank\", \"indicator\": one allowed code, \"share_of_indicator\": decimal share of that indicator that "
         "becomes this segment's buyers} OR {\"type\": \"search\", \"query\": a web search query that would find the number of buyers}. "
@@ -260,9 +262,11 @@ def research_market(service: str, geography: str, customers: str = "", base_year
             try:
                 e = wb_indicator(country, c["indicator"], ev)
                 if e:
-                    share = float(c.get("share_of_indicator", 1) or 1)
-                    seg_counts[sid] = {"value": e["value"] * share, "evidence": e, "share": share}
-                    step(f"Counted '{seg.get('name')}': {e['title']} = {e['value']:,.0f}" + (f" × {share:.0%}" if share != 1 else ""))
+                    share = min(max(float(c.get("share_of_indicator", 1) or 1), 0.0), 1.0)
+                    pph = _households_divisor(plan, c["indicator"])
+                    seg_counts[sid] = {"value": e["value"] * share / pph, "evidence": e, "share": share, "pph": pph}
+                    step(f"Counted '{seg.get('name')}': {e['title']} = {e['value']:,.0f}" + (f" × {share:.0%}" if share != 1 else "")
+                         + (f" ÷ {pph:g} people per household" if pph != 1 else ""))
                     continue
             except Exception as ex:
                 step(f"World Bank did not respond for {WB_INDICATORS.get(c.get('indicator'), 'this figure').lower()}")
@@ -270,8 +274,9 @@ def research_market(service: str, geography: str, customers: str = "", base_year
                 try:
                     e = population_fallback(country, ev)
                     if e:
-                        share = float(c.get("share_of_indicator", 1) or 1)
-                        seg_counts[sid] = {"value": e["value"] * share, "evidence": e, "share": share, "proxy": True}
+                        share = min(max(float(c.get("share_of_indicator", 1) or 1), 0.0), 1.0)
+                        pph = _households_divisor(plan, "SP.POP.TOTL")
+                        seg_counts[sid] = {"value": e["value"] * share / pph, "evidence": e, "share": share, "proxy": True, "pph": pph}
                         step(f"Used total population from REST Countries instead: {e['value']:,.0f}" +
                              (f" × {share:.0%}" if share != 1 else ""))
                         continue
@@ -279,6 +284,14 @@ def research_market(service: str, geography: str, customers: str = "", base_year
                     step("Backup population source did not respond")
         q = c.get("query") or f"number of {seg.get('name')} in {geography}"
         seg["_hits"] = [h["id"] for h in search(q, ev, log)]
+    ceiling = None
+    if country:
+        try:
+            ceiling = wb_indicator(country, "NE.CON.PRVT.CD", ev)
+            if ceiling:
+                step(f"Sense check: total household spending in {country['name']} = ${ceiling['value'] / 1e9:,.0f}B (World Bank)")
+        except Exception:
+            step("World Bank did not respond for total household spending (sense check skipped)")
     price_hits = [h["id"] for h in search(plan.get("price_query") or f"{service} price {geography}", ev, log)]
     for q in (plan.get("context_queries") or [])[:2]:
         search(q, ev, log)
@@ -325,11 +338,23 @@ def research_market(service: str, geography: str, customers: str = "", base_year
 
     # 4. build the pack
     pack = build_pack(service, geography, base_year, plan, seg_counts, verified, ev)
+    if ceiling:
+        pack["spend_ceiling"] = {"value": ceiling["value"], "label": ceiling["title"], "url": ceiling["url"]}
     step("Done: the market is built and the TAM is calculated.")
     pack["research_log"] = log
     pack["research_evidence"] = [{"id": e["id"], "kind": e["kind"], "title": e["title"], "url": e["url"],
                                   "excerpt": e["text"][:300]} for e in ev.items]
     return {"pack": pack, "log": log, "evidence": ev.items, "provider": provider}
+
+
+def _households_divisor(plan: dict, indicator: str) -> float:
+    """People per household when buyers are households and the count is a people indicator; else 1."""
+    if "household" not in str(plan.get("buyer_name", "")).lower() or not indicator.startswith(("SP.POP", "SP.URB")):
+        return 1.0
+    try:
+        return min(max(float(plan.get("people_per_household") or 4), 1.5), 8.0)
+    except (TypeError, ValueError):
+        return 4.0
 
 
 def _rng(x, default):
@@ -367,9 +392,10 @@ def build_pack(service, geography, base_year, plan, seg_counts, verified, ev) ->
         if sid in seg_counts:
             c = seg_counts[sid]
             count = {"label": f"{s.get('name')}: number of {buyer}", "value": c["value"], "low": c["value"], "high": c["value"],
-                     "unit": buyer, "type": "proxy" if c.get("proxy") else ("sourced" if c["share"] == 1 else "derived"),
+                     "unit": buyer, "type": "proxy" if c.get("proxy") else ("sourced" if c["share"] == 1 and c.get("pph", 1) == 1 else "derived"),
                      "source_id": src(c["evidence"]),
                      "note": f"{c['evidence']['title']}" + (f" × {c['share']:.0%} (AI-chosen share: check it)" if c["share"] != 1 else "")
+                     + (f" ÷ {c['pph']:g} people per household" if c.get("pph", 1) != 1 else "")
                      + (" Total population used because the World Bank was unreachable." if c.get("proxy") else "")}
         elif f"count.{sid}" in verified:
             v = verified[f"count.{sid}"]
