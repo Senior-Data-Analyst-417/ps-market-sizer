@@ -117,12 +117,21 @@ def header(title: str, intro: str = ""):
                 unsafe_allow_html=True)
 
 
+CHART_CFG = {"displayModeBar": False, "responsive": True}
+
+
 def plot_layout(fig, h=340):
-    fig.update_layout(height=h, margin=dict(l=10, r=20, t=30, b=10), plot_bgcolor="white", paper_bgcolor="rgba(0,0,0,0)",
-                      font=dict(color=T.NAVY, size=12), showlegend=False)
-    fig.update_xaxes(gridcolor="#EEF3F2", zeroline=False)
-    fig.update_yaxes(gridcolor="#EEF3F2")
+    fig.update_layout(height=h, margin=dict(l=8, r=16, t=24, b=8), plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)",
+                      font=dict(color=T.NAVY, size=11), showlegend=False, hovermode="closest",
+                      hoverlabel=dict(bgcolor="white", bordercolor=T.TEAL, font=dict(color=T.NAVY, size=12)),
+                      transition=dict(duration=400, easing="cubic-in-out"))
+    fig.update_xaxes(gridcolor="#E8F0EE", zeroline=False, linecolor="#D5E3E0")
+    fig.update_yaxes(gridcolor="#E8F0EE", zeroline=False, linecolor="#D5E3E0")
     return fig
+
+
+def chart(fig, h=340):
+    st.plotly_chart(plot_layout(fig, h), width="stretch", config=CHART_CFG)
 
 
 def market_line():
@@ -242,36 +251,70 @@ def page_answer():
                     "so treat the TAM as a minimum. Fill them in on <b>Test assumptions</b>.</div>", unsafe_allow_html=True)
 
     st.markdown("### How it adds up")
-    left, right = st.columns([1.15, 1], gap="large")
+    left, right = st.columns([1.2, 1], gap="large")
+    segs = [r for r in bu["segments"] if not r.missing]
+    total = bu["tam"] or 1
+    pr = bu["price_per_fte"] or 0
+    ptxt = money(pr, cur) if pr >= 1000 else f"${pr:,.2f}"
     with left:
-        st.markdown("**TAM by customer type**")
-        segs = sorted(bu["segments"], key=lambda r: r.tam)
-        fig = go.Figure(go.Bar(x=[r.tam for r in segs], y=[r.name for r in segs], orientation="h",
-                               marker_color=[T.PINK if r.missing else T.TEAL for r in segs],
-                               text=["missing data" if r.missing else money(r.tam, cur) for r in segs], textposition="outside",
-                               hovertemplate="%{y}<br>%{text}<extra></extra>"))
-        fig.update_xaxes(tickprefix="$", tickformat="~s", range=[0, max([r.tam for r in segs] + [1]) * 1.3])
-        st.plotly_chart(plot_layout(fig, 70 + 48 * len(segs)), width="stretch")
+        st.markdown("**Each customer type adds to the total**")
+        if segs:
+            segs_sorted = sorted(segs, key=lambda r: r.tam, reverse=True)
+            names = [r.name.split(" (")[0] for r in segs_sorted] + ["Total TAM"]
+            vals = [r.tam for r in segs_sorted] + [0]
+            hover = [f"<b>{r.name}</b><br>{r.firms:,.0f} {M['buyer']} × {r.need_share:.0%} buy × {r.fte_per_firm:g} {M['unit']}"
+                     f"<br>× {ptxt} each = <b>{money(r.tam, cur)}</b><br>{r.tam / total:.0%} of the TAM" for r in segs_sorted]
+            hover.append(f"<b>Total TAM {money(bu['tam'], cur)}</b><br>per year, base case")
+            fig = go.Figure(go.Waterfall(
+                orientation="h", y=names, x=vals, measure=["relative"] * len(segs_sorted) + ["total"],
+                text=[money(v, cur) for v in vals[:-1]] + [money(bu["tam"], cur)], textposition="outside",
+                hovertext=hover, hoverinfo="text", connector=dict(line=dict(color="#C9DAD7", width=1, dash="dot")),
+                increasing=dict(marker=dict(color=T.AQUA)), totals=dict(marker=dict(color=T.TEAL))))
+            fig.update_yaxes(autorange="reversed")
+            fig.update_xaxes(tickprefix="$", tickformat="~s", range=[0, bu["tam"] * 1.25])
+            chart(fig, 90 + 46 * len(names))
+        missing_segs = [r.name for r in bu["segments"] if r.missing]
+        if missing_segs:
+            st.markdown(f"<div class='flag missing'>Not included yet (missing data): {', '.join(missing_segs)}</div>",
+                        unsafe_allow_html=True)
     with right:
         st.markdown("**How sure are we?**")
-        sc_ = engine.scenarios(p, M["overrides"])
+        import numpy as np
+        draws = np.array(mc["draws"])
+        counts, edges = np.histogram(draws, bins=24)
+        counts = np.convolve(counts, [0.25, 0.5, 0.25], mode="same")  # light smoothing for a readable curve
+        mids = (edges[:-1] + edges[1:]) / 2
+        share = counts / counts.sum()
+        below = np.cumsum(counts) / counts.sum()
+        inband = (mids >= mc["p10"]) & (mids <= mc["p90"])
         fig = go.Figure()
-        for i, (lab, lo_, hi_, colr) in enumerate((("Extreme range", sc_["low"], sc_["high"], "#A4B8C4"),
-                                                   ("Likely range", mc["p10"], mc["p90"], T.AQUA))):
-            fig.add_trace(go.Scatter(x=[lo_, hi_], y=[lab, lab], mode="lines+markers+text", line=dict(color=colr, width=10 if i else 4),
-                                     marker=dict(size=10, color=colr), text=[money(lo_, cur), money(hi_, cur)],
-                                     textposition="bottom center", hoverinfo="skip"))
-        fig.add_trace(go.Scatter(x=[bu["tam"]], y=["Main estimate"], mode="markers+text", marker=dict(size=14, color=T.TEAL, symbol="diamond"),
-                                 text=[money(bu["tam"], cur)], textposition="bottom center", hoverinfo="skip"))
-        cats = ["Main estimate", "Likely range", "Extreme range"]
+        fig.add_trace(go.Scatter(x=mids, y=share, mode="lines", line=dict(color="#A4C9C3", width=1.5, shape="spline"),
+                                 fill="tozeroy", fillcolor="rgba(164,201,195,0.25)", hoverinfo="skip"))
+        fig.add_trace(go.Scatter(x=mids[inband], y=share[inband], mode="lines", line=dict(color=T.AQUA, width=2.5, shape="spline"),
+                                 fill="tozeroy", fillcolor="rgba(1,198,178,0.35)",
+                                 customdata=np.stack([below[inband] * 100], axis=-1),
+                                 hovertemplate="TAM %{x:$,.3s}<br>%{customdata[0]:.0f}% of simulations are lower<extra></extra>"))
+        ymax = share.max() * 1.25
+        fig.add_vline(x=bu["tam"], line_color=T.TEAL, line_width=2)
+        fig.add_annotation(x=bu["tam"], y=ymax, text=f"<b>Base {money(bu['tam'], cur)}</b>", showarrow=False, yanchor="bottom",
+                           xanchor="right", xshift=-6, font=dict(color=T.TEAL, size=11), bgcolor="rgba(255,255,255,0.85)")
         if td["available"]:
-            fig.add_trace(go.Scatter(x=[td["tam"]], y=["Cross-check"], mode="markers+text", marker=dict(size=12, color=T.NAVY),
-                                     text=[money(td["tam"], cur)], textposition="bottom center", hoverinfo="skip"))
-            cats = ["Cross-check"] + cats
-        fig.update_yaxes(categoryorder="array", categoryarray=cats)
-        fig.update_xaxes(tickprefix="$", tickformat="~s", range=[0, sc_["high"] * 1.08 if sc_["high"] else 1])
-        st.plotly_chart(plot_layout(fig, 260), width="stretch")
-        st.caption("Likely range: 80% of 3,000 simulations land here. Extreme range: every assumption at its lowest or highest at once.")
+            fig.add_vline(x=td["tam"], line_color=T.NAVY, line_width=1.5, line_dash="dash")
+            fig.add_annotation(x=td["tam"], y=ymax * 1.08, text=f"Cross-check {money(td['tam'], cur)}", showarrow=False,
+                               yanchor="bottom", xanchor="left", xshift=6, font=dict(color=T.NAVY, size=10), bgcolor="rgba(255,255,255,0.85)")
+        fig.update_yaxes(visible=False, range=[0, ymax * 1.3])
+        fig.update_xaxes(tickprefix="$", tickformat="~s", title=dict(text="TAM per year", font=dict(size=10)))
+        chart(fig, 280)
+        st.markdown(f"<div class='small'>Shaded aqua: the <b>likely range {money(mc['p10'], cur)}–{money(mc['p90'], cur)}</b>, where 80% "
+                    "of 3,000 simulations land. Hover the curve for detail.</div>", unsafe_allow_html=True)
+        st.markdown("**From TAM to what you can win**")
+        fig = go.Figure(go.Funnel(
+            y=["TAM", "SAM", "SOM"], x=[bu["tam"], sm["sam"], sm["som"]],
+            marker=dict(color=[T.TEAL, T.AQUA, T.NAVY]), connector=dict(fillcolor="#E3F3F0", line=dict(color="#C9DAD7", width=1)),
+            texttemplate="%{y}  %{customdata}", customdata=[money(bu["tam"], cur), money(sm["sam"], cur), money(sm["som"], cur)],
+            hovertext=["Everyone who could buy", f"{sm['serviceable_share']:.0%} you can serve today",
+                       f"{sm['obtainable_share']:.0%} of SAM, winnable in 3 years"], hoverinfo="text"))
+        chart(fig, 190)
 
     st.markdown("**The formula, line by line**")
     u, b = M["unit"], M["buyer"]
@@ -281,8 +324,10 @@ def page_answer():
         "Customer type": r.name, b.capitalize(): "missing" if r.firms is None else f"{r.firms:,.0f}",
         "× Share that buys": "–" if r.need_share is None else f"{r.need_share:.0%}",
         f"× {u} per buyer per year": "–" if r.fte_per_firm is None else f"{r.fte_per_firm:g}",
-        f"× Price per {u.rstrip('s') if u.endswith('s') and len(u) > 3 else u}": price_txt, "= TAM": "missing data" if r.missing else money(r.tam, cur)} for r in bu["segments"]]),
-        hide_index=True, width="stretch")
+        f"× Price per {u.rstrip('s') if u.endswith('s') and len(u) > 3 else u}": price_txt, "= TAM": "missing data" if r.missing else money(r.tam, cur),
+        "Share of TAM": 0.0 if r.missing else r.tam / (bu["tam"] or 1)} for r in bu["segments"]]),
+        hide_index=True, width="stretch",
+        column_config={"Share of TAM": st.column_config.ProgressColumn("Share of TAM", format="percent", min_value=0, max_value=1)})
     if "shared.onshore_wage" in res["values"]:
         st.caption(f"Price per FTE = onshore analyst cost {money(res['values']['shared.onshore_wage'], cur)} × outsourced price ratio "
                    f"{res['values']['shared.offshore_price_ratio']:.0%}. FTE = one full-time analyst's worth of work for a year.")
@@ -378,7 +423,7 @@ def page_test():
         fig.add_vline(x=base, line_color=T.NAVY, line_width=1)
         fig.update_layout(barmode="overlay")
         fig.update_xaxes(tickprefix="$", tickformat="~s")
-        st.plotly_chart(plot_layout(fig, 70 + 34 * len(top)), width="stretch")
+        chart(fig, 70 + 34 * len(top))
         st.caption("Pink: TAM with that one input at its low end. Aqua: at its high end. Everything else stays at the base case.")
     next_step(PAGES["evidence"], "Next: check the evidence")
 
@@ -433,7 +478,7 @@ def page_evidence():
         for lab, x, colr in (("P10", mc["p10"], T.NAVY), ("P50", mc["p50"], T.TEAL), ("P90", mc["p90"], T.NAVY)):
             fig.add_vline(x=x, line_dash="dash", line_color=colr, annotation_text=f"{lab} {money(x, cur)}", annotation_position="top")
         fig.update_xaxes(tickprefix="$", tickformat="~s")
-        st.plotly_chart(plot_layout(fig, 280), width="stretch")
+        chart(fig, 280)
 
 
 # =========================================================================== PAGE: AI analyst
@@ -591,7 +636,7 @@ def page_quick():
                          unsafe_allow_html=True)
         fig = go.Figure(go.Funnel(y=["TAM", "SAM", "SOM"], x=[tam, sam, som], marker_color=[T.TEAL, T.AQUA, T.NAVY],
                                   texttemplate="%{y}: %{customdata}", customdata=[money(tam), money(sam), money(som)]))
-        st.plotly_chart(plot_layout(fig, 260), width="stretch")
+        chart(fig, 260)
         st.caption(f"TAM = {qc['acc']:,.0f} accounts × {qc['addr']:.0f}% × {money(qc['acv'])} = {money(tam)}. "
                    "These are your own inputs: call them assumptions if you share the result.")
 

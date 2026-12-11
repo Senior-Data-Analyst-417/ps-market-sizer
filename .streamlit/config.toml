@@ -4,6 +4,9 @@ backgroundColor = "#FFFFFF"
 secondaryBackgroundColor = "#EEF7F5"
 textColor = "#05304D"
 font = "sans serif"
+baseFontSize = 12
+baseRadius = "10px"
+showSidebarBorder = true
 
 [server]
 headless = true

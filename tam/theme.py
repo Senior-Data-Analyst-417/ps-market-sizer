@@ -36,7 +36,7 @@ CSS = f"""
 <style>
 .stApp {{ background: linear-gradient(135deg, #F2FBF8 0%, #FFFFFF 45%, #FDFCEE 100%); }}
 header[data-testid="stHeader"] {{ background: transparent; }}
-.block-container {{ padding-top: 1.2rem; max-width: 1350px; }}
+.block-container {{ padding-top: 3.4rem; max-width: 1500px; }}
 h1, h2, h3, h4 {{ color: {NAVY}; letter-spacing: -0.01em; }}
 .ps-band {{ background: {TEAL}; border-radius: 16px; padding: 14px 22px; display: flex; align-items: center;
            justify-content: space-between; margin-bottom: 14px; box-shadow: 0 6px 20px rgba(37,99,92,0.18); }}
@@ -87,6 +87,30 @@ section[data-testid="stSidebar"] {{ background: #F7FBFA; border-right: 1px solid
 .side-card .tam {{ font-size: 1.4rem; font-weight: 800; color: {TEAL}; }}
 .side-card .tam span {{ font-size: 0.8rem; font-weight: 500; color: #4A6272; }}
 [data-testid="stSidebarNav"] a span {{ font-size: 0.95rem; }}
+/* ---------- motion: entrance, hover, scroll reveal (CSS only, no scripts) ---------- */
+@keyframes psFadeUp {{ from {{ opacity: 0; transform: translateY(14px); }} to {{ opacity: 1; transform: none; }} }}
+@keyframes psPop {{ 0% {{ opacity: 0; transform: scale(.92); }} 60% {{ opacity: 1; transform: scale(1.03); }} 100% {{ transform: scale(1); }} }}
+@keyframes psShine {{ from {{ background-position: 200% 0; }} to {{ background-position: -200% 0; }} }}
+.ps-band, .steps .s, .strip, .side-card, .crumb {{ animation: psFadeUp .45s ease-out both; }}
+.steps .s:nth-child(2) {{ animation-delay: .08s; }} .steps .s:nth-child(3) {{ animation-delay: .16s; }}
+.hero {{ animation: psFadeUp .5s ease-out both; }}
+.hero .big {{ display: inline-block; animation: psPop .7s cubic-bezier(.2,.8,.2,1) .15s both;
+  background: linear-gradient(90deg, {TEAL} 0%, {TEAL} 40%, {AQUA} 50%, {TEAL} 60%, {TEAL} 100%);
+  background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; -webkit-text-fill-color: transparent; }}
+.hero .big {{ animation: psPop .7s cubic-bezier(.2,.8,.2,1) .15s both, psShine 2.2s ease-in-out .9s 1 both; }}
+.hero .big span {{ -webkit-text-fill-color: #4A6272; }}
+.kpi {{ animation: psFadeUp .5s ease-out both; transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }}
+.kpi:hover, .steps .s:hover {{ transform: translateY(-3px); box-shadow: 0 10px 24px rgba(5,48,77,.10); border-color: {AQUA}; }}
+.steps .s {{ transition: transform .18s ease, box-shadow .18s ease, border-color .18s ease; }}
+div.stButton > button, div.stDownloadButton > button, [data-testid="stPageLink"] a {{ transition: transform .15s ease, box-shadow .15s ease; }}
+div.stButton > button:hover, div.stDownloadButton > button:hover {{ transform: translateY(-1px); box-shadow: 0 6px 16px rgba(37,99,92,.22); }}
+[data-testid="stPageLink"] a:hover {{ transform: translateX(4px); }}
+@supports (animation-timeline: view()) {{
+  @keyframes psReveal {{ from {{ opacity: 0; transform: translateY(28px) scale(.985); }} to {{ opacity: 1; transform: none; }} }}
+  [data-testid="stMain"] [data-testid="stPlotlyChart"], [data-testid="stMain"] [data-testid="stDataFrame"], [data-testid="stMain"] [data-testid="stExpander"] {{
+    animation: psReveal linear both; animation-timeline: view(); animation-range: entry 0% cover 22%; }}
+}}
+@media (prefers-reduced-motion: reduce) {{ *, *::before, *::after {{ animation: none !important; transition: none !important; }} }}
 .small {{ font-size: 0.8rem; color: #5F6B6D; }}
 .formula {{ background: #fff; border: 1px dashed {AQUA}; border-radius: 12px; padding: 6px 12px; }}
 </style>
