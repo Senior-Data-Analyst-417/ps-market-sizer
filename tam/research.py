@@ -233,6 +233,7 @@ def research_market(service: str, geography: str, customers: str = "", base_year
         "Prefer a World Bank indicator times a share whenever one fits, because it is official and dated, "
         "\"buy_share\": [low, base, high] decimals above 0, \"units_per_buyer\": [low, base, high] numbers above 0}], "
         "\"price_query\": a web search query to find the typical price per unit in this country, "
+        "\"volume_query\": a web search query to find how many units are sold per year in this country (e.g. 'passenger car sales India 2025'), "
         "\"price_guess_usd\": [low, base, high] price per unit in USD, "
         "\"context_queries\": [1 or 2 queries for market reports or sales statistics]}. "
         "Do not state any market size."
@@ -293,6 +294,7 @@ def research_market(service: str, geography: str, customers: str = "", base_year
         except Exception:
             step("World Bank did not respond for total household spending (sense check skipped)")
     price_hits = [h["id"] for h in search(plan.get("price_query") or f"{service} price {geography}", ev, log)]
+    search(plan.get("volume_query") or f"{service} sales {geography}", ev, log)
     for q in (plan.get("context_queries") or [])[:2]:
         search(q, ev, log)
     step(f"Collected {len(ev.items)} pieces of evidence")
@@ -301,6 +303,7 @@ def research_market(service: str, geography: str, customers: str = "", base_year
     needs = [{"key": f"count.{s['id']}", "what": f"number of {s.get('name')} ({plan.get('buyer_name', 'buyers')}) in {geography}"}
              for s in plan.get("segments", [])[:3] if s["id"] not in seg_counts]
     needs.append({"key": "price", "what": f"typical price per {plan.get('unit_name', 'unit')} of {service} in {geography}, in USD"})
+    needs.append({"key": "annual_units", "what": f"number of {plan.get('unit_name', 'units')} of {service} sold or bought per year in {geography}"})
     texts = [{"id": e["id"], "title": e["title"], "text": e["text"][:1500]} for e in ev.items
              if e["kind"] not in ("World Bank", "REST Countries")][:7]
     found = {}
@@ -338,6 +341,10 @@ def research_market(service: str, geography: str, customers: str = "", base_year
 
     # 4. build the pack
     pack = build_pack(service, geography, base_year, plan, seg_counts, verified, ev)
+    try:
+        calibrate(pack, plan, verified, service, geography, step)
+    except Exception:
+        step("Calibration skipped")
     if ceiling:
         pack["spend_ceiling"] = {"value": ceiling["value"], "label": ceiling["title"], "url": ceiling["url"]}
     step("Done: the market is built and the TAM is calculated.")
@@ -345,6 +352,78 @@ def research_market(service: str, geography: str, customers: str = "", base_year
     pack["research_evidence"] = [{"id": e["id"], "kind": e["kind"], "title": e["title"], "url": e["url"],
                                   "excerpt": e["text"][:300]} for e in ev.items]
     return {"pack": pack, "log": log, "evidence": ev.items, "provider": provider}
+
+
+def _implied_units(pack: dict) -> float:
+    tot = 0.0
+    for sg in pack["segments"]:
+        c, n, u = sg["count"]["value"], sg["need_share"]["value"], sg["fte_per_firm"]["value"]
+        if None not in (c, n, u):
+            tot += c * n * u
+    return tot
+
+
+def _scale_shares(pack: dict, f: float, note: str, kind: str, src: str | None):
+    for sg in pack["segments"]:
+        ns, units = sg["need_share"], sg["fte_per_firm"]
+        if ns["value"] is None:
+            continue
+        new = ns["value"] * f
+        if new > 1:  # share cannot pass 100%: move the rest into units per buyer
+            if units["value"] is not None:
+                units["value"] *= new
+                units["low"], units["high"] = units["value"] * 0.7, units["value"] * 1.3
+            new = 1.0
+        ns.update(value=new, low=max(new * 0.6, 1e-6), high=min(new * 1.4, 1.0), type=kind, source_id=src,
+                  note=note)
+
+
+def calibrate(pack: dict, plan: dict, verified: dict, service: str, geography: str, step) -> None:
+    """Make yearly purchases match real sales: a sourced figure if found, else an AI benchmark (labelled)."""
+    unit = pack.get("unit_name", "units")
+    if any(sg["count"]["value"] is None for sg in pack["segments"]):
+        step("Calibration skipped: a customer count is missing, so total purchases can't be compared yet")
+        return
+    implied = _implied_units(pack)
+    if implied <= 0:
+        return
+    if "annual_units" in verified:
+        v = verified["annual_units"]
+        target = v["value"]
+        src = None
+        for s_ in pack["sources"]:
+            if s_["url"] == v["evidence"]["url"]:
+                src = s_["id"]
+                s_["fact"] = v["quote"]
+        if src is None:
+            src = f"R{len(pack['sources']) + 1}"
+            pack["sources"].append({"id": src, "title": v["evidence"]["title"], "publisher": v["evidence"]["kind"],
+                                    "url": v["evidence"]["url"], "published": "n/a", "accessed": v["evidence"]["accessed"],
+                                    "fact": v["quote"]})
+        f = target / implied
+        _scale_shares(pack, f, f"Calibrated so yearly purchases match {target:,.0f} {unit} a year (source {src}).", "derived", src)
+        step(f"Calibrated to a sourced figure: {target:,.0f} {unit} a year (the first guess implied {implied:,.0f})")
+        return
+    price = pack["shared"]["unit_price"]
+    ask = (f"Sense-check a market sizing for '{service}' in {geography}. The current assumptions imply {implied:,.0f} {unit} "
+           f"bought per year at {price['value']} USD each. From general knowledge, give your best estimate of the real yearly volume and "
+           "the typical price. Reply as JSON: {\"units_per_year\": number, \"price_usd\": number, \"basis\": one short sentence}.")
+    text, _ = ai.complete([{"role": "system", "content": ai.GUARDRAILS}, {"role": "user", "content": ask}],
+                          json_mode=True, max_tokens=500, temperature=0)
+    d = ai._json(text)
+    target, p_est = float(d.get("units_per_year") or 0), float(d.get("price_usd") or 0)
+    basis = _URL_RE.sub("", str(d.get("basis", "")))[:160]
+    if target > 0 and not (0.5 <= target / implied <= 2):
+        _scale_shares(pack, target / implied,
+                      f"AI benchmark, not from a source: about {target:,.0f} {unit} bought a year. {basis} Check it.", "assumption", None)
+        step(f"Calibrated to an AI benchmark of about {target:,.0f} {unit} a year (the first guess implied {implied:,.0f}); labelled as an assumption")
+    if price["type"] != "sourced" and p_est > 0 and price["value"] and not (0.67 <= p_est / price["value"] <= 1.5):
+        price.update(value=p_est, low=p_est * 0.7, high=p_est * 1.3, type="assumption",
+                     note=f"AI benchmark, not from a source: about ${p_est:,.0f}. Check it.")
+        step(f"Adjusted the price to an AI benchmark of about ${p_est:,.0f}; labelled as an assumption")
+
+
+_URL_RE = re.compile(r"https?://\S+")
 
 
 def _households_divisor(plan: dict, indicator: str) -> float:

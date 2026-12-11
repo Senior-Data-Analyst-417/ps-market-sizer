@@ -12,6 +12,7 @@ those keys on every run and write back through callbacks, so pages never get out
 from __future__ import annotations
 
 import json
+import re
 from copy import deepcopy
 
 import pandas as pd
@@ -199,7 +200,8 @@ def run_agent(q: str, clarified: bool = False):
             box.update(label="Found it in the ready-made data", state="complete", expanded=False)
             ss.agent_result = {"kind": "ready", "pid": parsed["pack_id"]}
             return
-        svc = (parsed.get("service_text") or "").strip()
+        svc = re.sub(r"^(what (is|would be) (the )?)?(annual |total )?(tam|market size|total addressable market|market)( of| for)?\s+",
+                     "", (parsed.get("service_text") or "").strip(), flags=re.I).strip()
         geo = (parsed.get("geography_text") or "").strip()
         if not svc or not geo:
             box.update(label="I need a little more detail", state="error", expanded=False)
