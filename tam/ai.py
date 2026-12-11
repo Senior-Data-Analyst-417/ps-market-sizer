@@ -118,14 +118,17 @@ def _post(name: str, key: str, url: str, model: str, messages: list[dict], json_
         return resp
 
     r = send(payload)
-    if r.status_code in (400, 404) and "model" in r.text.lower() and "unavailable" in r.text.lower() + "not found":
-        # the default model was retired: pick one the service lists now, remember it, retry once
+    low = r.text.lower()
+    if r.status_code in (400, 404) and "model" in low and any(w in low for w in ("unavailable", "not_found", "not found", "does not exist", "decommissioned")):
+        # the default model is not available to this account: pick a chat model the service lists, remember it, retry once
         try:
             listed = [m["id"] for m in requests.get(url.rstrip("/") + "/models", headers=headers, timeout=15).json().get("data", [])]
-            pick = next((m for m in listed if "mini" in m or "nano" in m), listed[0] if listed else None)
+            chat = [m for m in listed if not any(x in m.lower() for x in ("whisper", "tts", "guard", "embed", "vision", "audio", "image"))]
+            prefs = ("gpt-oss-120b", "llama-3.3-70b", "llama-4", "gpt-oss-20b", "qwen", "llama-3.1-8b", "gemini", "mini", "nano")
+            pick = next((m for p_ in prefs for m in chat if p_ in m.lower()), chat[0] if chat else None)
         except Exception:
             pick = None
-        if pick:
+        if pick and pick != payload["model"]:
             _MODEL_FIX[url] = pick
             payload["model"] = pick
             r = send(payload)
@@ -166,7 +169,7 @@ def test_connection() -> list[dict]:
         t0 = time.time()
         try:
             text = _post(name, key, url, model, [{"role": "user", "content": "Reply with the single word OK."}], False, 5, 0)
-            out.append({"provider": name, "model": model, "ok": True, "detail": f"answered '{text.strip()[:20]}' in {time.time() - t0:.1f}s"})
+            out.append({"provider": name, "model": _MODEL_FIX.get(url, model), "ok": True, "detail": f"answered '{text.strip()[:20]}' in {time.time() - t0:.1f}s"})
         except Exception as e:
             out.append({"provider": name, "model": model, "ok": False, "detail": str(e)[:300]})
     return out
