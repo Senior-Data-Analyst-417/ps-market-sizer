@@ -29,7 +29,8 @@ PROVIDERS = [
     ("LLM7 (no sign-up)", "@nosignup:unused", "https://api.llm7.io/v1", "gpt-4.1-nano-2025-04-14", "LLM7_MODEL"),
     ("Pollinations (no sign-up)", "@nosignup:none", "https://text.pollinations.ai", "openai", "POLLINATIONS_MODEL"),
 ]
-LAST_ERRORS: list[str] = []   # most recent provider failures, shown on the Help page
+LAST_ERRORS: list[str] = []
+_MODEL_FIX: dict[str, str] = {}   # replacement model per endpoint, found at run time   # most recent provider failures, shown on the Help page
 
 GUARDRAILS = (
     "You are the PS Market Analyst inside Preferred Square's market sizing tool. "
@@ -98,6 +99,7 @@ def _post(name: str, key: str, url: str, model: str, messages: list[dict], json_
         if not r.text.strip():
             raise RuntimeError("empty reply")
         return r.text
+    model = _MODEL_FIX.get(url, model)
     payload = {"model": model, "messages": messages, "max_tokens": max_tokens, "temperature": temperature}
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
@@ -117,6 +119,17 @@ def _post(name: str, key: str, url: str, model: str, messages: list[dict], json_
         return resp
 
     r = send(payload)
+    if r.status_code in (400, 404) and "model" in r.text.lower() and "unavailable" in r.text.lower() + "not found":
+        # the default model was retired: pick one the service lists now, remember it, retry once
+        try:
+            listed = [m["id"] for m in requests.get(url.rstrip("/") + "/models", headers=headers, timeout=15).json().get("data", [])]
+            pick = next((m for m in listed if "mini" in m or "nano" in m), listed[0] if listed else None)
+        except Exception:
+            pick = None
+        if pick:
+            _MODEL_FIX[url] = pick
+            payload["model"] = pick
+            r = send(payload)
     if r.status_code == 400 and json_mode:  # some models refuse response_format: retry without it
         payload.pop("response_format")
         r = send(payload)
