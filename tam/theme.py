@@ -111,6 +111,20 @@ div.stButton > button:hover, div.stDownloadButton > button:hover {{ transform: t
     animation: psReveal linear both; animation-timeline: view(); animation-range: entry 0% cover 22%; }}
 }}
 @media (prefers-reduced-motion: reduce) {{ *, *::before, *::after {{ animation: none !important; transition: none !important; }} }}
+.hint {{ color: #4A6272; font-size: 0.92rem; margin: 4px 0 8px; }}
+.hero .tag {{ display: table; background: #fff; color: {TEAL}; border: 1px solid {AQUA}; border-radius: 999px;
+             padding: 2px 10px; font-size: 0.75rem; font-weight: 700; margin-bottom: 4px; }}
+.st-key-sugs button {{ background: #fff; border: 1px solid #D5E3E0; border-radius: 14px; min-height: 64px; text-align: left;
+                      justify-content: flex-start; white-space: normal; color: {NAVY}; font-weight: 500; }}
+.st-key-sugs button:hover {{ border-color: {AQUA}; background: {MINT}; color: {TEAL}; }}
+[class*="st-key-pager_"] button {{ min-height: 34px; padding: 2px 6px; }}
+[class*="st-key-pager_"] {{ margin: 4px 0 8px; }}
+.pager-title {{ padding-top: 7px; color: {NAVY}; font-size: 0.95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+.chart-note {{ color: #4A6272; font-size: 0.9rem; margin-bottom: 6px; }}
+.lib-title {{ font-weight: 700; color: {NAVY}; font-size: 1rem; }}
+.lib-tam {{ color: {TEAL}; font-size: 1.5rem; font-weight: 800; margin: 2px 0; }}
+.lib-tam span {{ font-size: 0.8rem; font-weight: 500; color: #4A6272; }}
+[data-testid="stForm"] textarea {{ font-size: 1.05rem; }}
 .small {{ font-size: 0.8rem; color: #5F6B6D; }}
 .formula {{ background: #fff; border: 1px dashed {AQUA}; border-radius: 12px; padding: 6px 12px; }}
 </style>

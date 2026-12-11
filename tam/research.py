@@ -160,13 +160,13 @@ def search(query: str, ev: Evidence, log: list) -> list[dict]:
             log.append(f"Web search '{query}': {len(hits)} results")
             return hits
     except Exception as e:
-        log.append(f"Web search failed ({type(e).__name__}); using Wikipedia")
+        log.append("Web search unavailable; using Wikipedia")
     try:
         hits = wiki_search(query, ev)
         log.append(f"Wikipedia '{query}': {len(hits)} pages")
         return hits
     except Exception as e:
-        log.append(f"Wikipedia search failed: {str(e)[:80]}")
+        log.append(f"Wikipedia was busy; skipped '{query}'")
         return []
 
 
@@ -230,18 +230,18 @@ def research_market(service: str, geography: str, customers: str = "", base_year
         text, provider = ai.complete([{"role": "system", "content": ai.GUARDRAILS}, {"role": "user", "content": plan_prompt}],
                                      json_mode=True, max_tokens=1100)
         plan = ai._json(text)
-        step(f"Plan ready ({provider}): {len(plan.get('segments', []))} customer segment(s), unit = {plan.get('unit_name')}")
+        step(f"Plan ready: {len(plan.get('segments', []))} customer group(s), sized in {plan.get('unit_name')}")
     except Exception as e:
-        step(f"AI is unavailable ({str(e)[:120]}). Research needs an AI key: see Help & settings.")
+        step("The research agent is unavailable right now. Please try again in a minute.")
         return {"pack": None, "log": log, "evidence": ev.items, "provider": "none"}
 
     # 2. gather
     country = None
     try:
         country = wb_country(geography)
-        step(f"World Bank country match: {country['name'] if country else 'none found'}")
+        step(f"Country: {country['name'] if country else 'not found in World Bank data'}")
     except Exception as e:
-        step(f"World Bank lookup failed: {str(e)[:80]}")
+        step("World Bank did not respond for the country list")
     seg_counts = {}
     for seg in plan.get("segments", [])[:3]:
         c = seg.get("count", {})
@@ -256,7 +256,7 @@ def research_market(service: str, geography: str, customers: str = "", base_year
                     step(f"Counted '{seg.get('name')}': {e['title']} = {e['value']:,.0f}" + (f" × {share:.0%}" if share != 1 else ""))
                     continue
             except Exception as ex:
-                step(f"World Bank fetch failed for {c.get('indicator')}: {type(ex).__name__}")
+                step(f"World Bank did not respond for {WB_INDICATORS.get(c.get('indicator'), 'this figure').lower()}")
             if c.get("indicator", "").startswith(("SP.POP", "SP.URB", "SL.TLF")):
                 try:
                     e = population_fallback(country, ev)
@@ -267,7 +267,7 @@ def research_market(service: str, geography: str, customers: str = "", base_year
                              (f" × {share:.0%}" if share != 1 else ""))
                         continue
                 except Exception as ex2:
-                    step(f"Population backup failed: {type(ex2).__name__}")
+                    step("Backup population source did not respond")
         q = c.get("query") or f"number of {seg.get('name')} in {geography}"
         seg["_hits"] = [h["id"] for h in search(q, ev, log)]
     price_hits = [h["id"] for h in search(plan.get("price_query") or f"{service} price {geography}", ev, log)]
@@ -295,7 +295,7 @@ def research_market(service: str, geography: str, customers: str = "", base_year
                                   json_mode=True, max_tokens=900, temperature=0)
             found = (ai._json(text).get("values") or {})
         except Exception as e:
-            step(f"Extraction step failed: {str(e)[:80]}")
+            step("Could not read numbers from the pages this time")
     verified = {}
     for k, v in found.items():
         if not isinstance(v, dict) or v.get("value") is None:
@@ -316,7 +316,10 @@ def research_market(service: str, geography: str, customers: str = "", base_year
 
     # 4. build the pack
     pack = build_pack(service, geography, base_year, plan, seg_counts, verified, ev)
-    step("Market pack built. The engine has calculated the TAM.")
+    step("Done: the market is built and the TAM is calculated.")
+    pack["research_log"] = log
+    pack["research_evidence"] = [{"id": e["id"], "kind": e["kind"], "title": e["title"], "url": e["url"],
+                                  "excerpt": e["text"][:300]} for e in ev.items]
     return {"pack": pack, "log": log, "evidence": ev.items, "provider": provider}
 
 
@@ -389,7 +392,7 @@ def build_pack(service, geography, base_year, plan, seg_counts, verified, ev) ->
         "geography": geography.strip().title(), "currency": "USD", "base_year": base_year, "units": "USD per year",
         "unit_name": unit, "buyer_name": buyer,
         "method_text": f"TAM = {buyer} x share that buys x {unit} per buyer per year x price per {unit}",
-        "pack_status": "Built by live AI research: check the AI estimates before presenting",
+        "pack_status": "Researched live",
         "shared": {"unit_price": price},
         "segments": segments,
         "topdown": {},  # no labour-pool cross-check for researched markets

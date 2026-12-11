@@ -18,15 +18,15 @@ A navigation panel on the left groups the pages. A card under it always shows th
 
 | Page | What you do |
 |---|---|
-| 🏠 **Start here** | Ask a question in plain English, or pick a ready-made market and customer types. |
-| 📊 **The answer** | Read the TAM in one sentence with its likely range, how it adds up, and any data gaps. Download the PDF or Excel. |
-| 🎚️ **Test assumptions** | Fill in missing data, then move the 4 biggest levers. The answer updates at once. |
-| 🔍 **Evidence & sources** | Open every source link, see each input's evidence label, and read the arithmetic. |
-| 🤖 **AI analyst** | Get a simple explanation or an investor-style challenge, or ask what-if questions in chat. |
-| 🌐 **Live AI research** | Size a market with no ready-made data (e.g. tea biscuits in India) from live World Bank, Wikipedia or web data. |
-| 🧮 **Quick calculator** | Get a 30-second TAM for any market: accounts × contract value. |
+| 🤖 **Market agent** | Type a question, or click a suggestion, then **Ask the agent**. It checks the ready-made markets, then the market library (anything researched in the last 24 hours), and otherwise researches live. |
+| 📊 **The answer** | Read the TAM and its likely range. Use ◀ 1 2 3 4 5 ▶ to page through: how each customer type adds up, how sure we are, TAM → SAM → SOM, the formula, and the data gaps. |
+| 🎚️ **Test assumptions** | Pick the customer types, fill in missing data, and move the 4 biggest levers. The answer updates at once. |
+| 🔍 **Evidence & sources** | Page through the sources and links, every input's evidence label, the arithmetic, the two-method check, the simulation and the agent's research log. |
+| 💬 **Ask the analyst** | Get a simple explanation or an investor-style challenge, or ask what-ifs in chat. |
+| 🗂️ **Market library** | Open one of the last 10 researched markets (shared by all users and refreshed after 24 hours), or a ready-made market. |
+| 🧮 **Quick calculator** | Get a 30-second TAM for any market. |
 | ⬇️ **Downloads** | Get the Excel model, PDF, JSON market pack, or a Teams agent knowledge file. |
-| ❓ **Help & settings** | Read how it works and what the labels mean, and test the AI connection. |
+| ❓ **How to use** | Read the step-by-step guide, tips for writing questions, and what the labels mean. |
 
 **Evidence labels:** **Sourced** (public statistic with link and date) · **Derived** (arithmetic on sourced figures) · **Proxy** (a stand-in from another market) · **Assumption** (judgement; change it) · **Missing** (no value yet) · **Your input** (you changed it).
 
@@ -106,6 +106,7 @@ app.py                  Streamlit user interface
 tam/engine.py           all calculations (bottom-up, top-down, SAM/SOM, Monte Carlo, tornado, flags)
 tam/packs.py            loads and validates market packs
 tam/ai.py               AI provider chain, prompts, guardrails, offline fallback, connection test
+tam/cache.py            market library: last 10 researched markets, 24-hour freshness
 tam/research.py         live AI research (World Bank, Wikipedia, optional web search) with quote checks
 tam/exports.py          Excel (formulas), PDF one-pager, agent knowledge file
 tam/theme.py            Preferred Square colours and styles
