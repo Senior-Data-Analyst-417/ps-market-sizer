@@ -119,6 +119,18 @@ div.stButton > button:hover, div.stDownloadButton > button:hover {{ transform: t
 .st-key-sugs button:hover {{ border-color: {AQUA}; background: {MINT}; color: {TEAL}; }}
 [class*="st-key-pager_"] button {{ min-height: 34px; padding: 2px 6px; }}
 [class*="st-key-pager_"] {{ margin: 4px 0 8px; }}
+.flow-title {{ margin: 18px 0 6px; color: #4A6272; font-size: .78rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }}
+[class*="st-key-flow_"] {{ background: #fff; border: 1px solid #D5E3E0; border-radius: 16px; padding: 8px 10px;
+   box-shadow: 0 4px 14px rgba(5,48,77,.06); animation: psFadeUp .4s ease-out both; }}
+[class*="st-key-flow_"] button {{ min-height: 38px; border-radius: 999px; font-weight: 600; white-space: nowrap;
+   transition: transform .15s ease, box-shadow .15s ease, background .15s ease; }}
+[class*="st-key-flow_"] button[kind="secondary"] {{ background: {MINT}33; border: 1px solid #D5E3E0; color: {NAVY}; }}
+[class*="st-key-flow_"] button[kind="secondary"]:hover:not(:disabled) {{ background: {MINT}; border-color: {AQUA}; color: {TEAL};
+   transform: translateY(-1px); box-shadow: 0 4px 10px rgba(1,198,178,.18); }}
+[class*="st-key-flow_"] button[kind="primary"] {{ background: {TEAL}; border-color: {TEAL}; color: #fff; }}
+[class*="st-key-flow_"] button[kind="primary"]:hover:not(:disabled) {{ background: {NAVY}; transform: translateY(-1px); }}
+[class*="st-key-flow_"] button[kind="primary"]:disabled {{ background: {TEAL}; color: #fff; opacity: 1; box-shadow: 0 0 0 3px {AQUA}55; }}
+[class*="st-key-flow_"] button p {{ font-size: .85rem; }}
 .pager-title {{ padding: 2px 0 6px; color: {NAVY}; font-size: 0.95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
 .ask {{ font-size: 1.1rem; color: {NAVY}; font-weight: 600; margin: 2px 0 10px; }}
 .st-key-clarify {{ border-color: {AQUA} !important; background: #fff; animation: psFadeUp .4s ease-out both; }}

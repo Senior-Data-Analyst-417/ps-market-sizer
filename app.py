@@ -154,8 +154,33 @@ def answer_strip():
                 + "</div>", unsafe_allow_html=True)
 
 
-def next_step(page, label):
-    st.markdown("<div style='height:8px'></div>", unsafe_allow_html=True)
+FLOW = [("agent", "Ask", "🤖"), ("answer", "Answer", "📊"), ("test", "Adjust", "🎚️"),
+        ("evidence", "Evidence", "🔍"), ("analyst", "Analyst", "💬")]
+
+
+def flow_nav(cur: str, title: str = "Continue"):
+    """The guided path through the agent pages: ‹ Back · 1 Ask · 2 Answer · ... · Next ›"""
+    keys = [k for k, _, _ in FLOW]
+    i = keys.index(cur)
+    nxt = FLOW[i + 1][1] if i + 1 < len(FLOW) else None
+    st.markdown(f"<div class='flow-title'>{title}</div>", unsafe_allow_html=True)
+    box = st.container(key=f"flow_{cur}")
+    cols = box.columns([1.15] + [1.25] * len(FLOW) + [1.6], gap="small", vertical_alignment="center")
+    target = None
+    if cols[0].button("‹  Back", key=f"fl_{cur}_b", disabled=i == 0, width="stretch"):
+        target = keys[i - 1]
+    for j, (k, lab, ic) in enumerate(FLOW):
+        if cols[j + 1].button(f"{j + 1} · {lab}", key=f"fl_{cur}_{k}", width="stretch",
+                              type="primary" if j == i else "secondary", disabled=j == i):
+            target = k
+    if cols[-1].button(f"Next: {nxt}  ›" if nxt else "Done ✓", key=f"fl_{cur}_n", disabled=nxt is None,
+                       type="primary", width="stretch"):
+        target = keys[i + 1]
+    if target:
+        st.switch_page(PAGES[target])
+
+
+def next_step(page, label):  # kept for compatibility
     st.page_link(page, label=label, icon="➡️")
 
 
@@ -313,10 +338,7 @@ the rest are labelled assumptions you can change.</div></div>""", unsafe_allow_h
     if bu["tam"] <= 0:
         st.warning("Some inputs could not be found, so the TAM can't be calculated yet. Open **Adjust the assumptions** "
                    "and fill in the pink 'Missing' boxes, or ask again with a more specific product.")
-    c1, c2, c3 = st.columns(3)
-    c1.page_link(PAGES["answer"], label="See the full answer", icon="➡️")
-    c2.page_link(PAGES["evidence"], label="Check the evidence and links", icon="🔍")
-    c3.page_link(PAGES["test"], label="Adjust the assumptions", icon="🎚️")
+    flow_nav("agent", "Explore this result")
 
 
 # =========================================================================== PAGE: Market library
@@ -497,7 +519,7 @@ def page_answer():
             for f in M["flg"] or [{"level": "caveat", "text": "No missing data or caveats."}]:
                 st.markdown(f"<div class='flag {f['level']}'><b>{f['level'].title()}</b> · {f['text']}</div>", unsafe_allow_html=True)
     pager("pg_answer", titles, where="bottom")
-    next_step(PAGES["test"], "Next: test the assumptions")
+    flow_nav("answer")
 
 
 # =========================================================================== PAGE: Evidence (paged)
@@ -564,6 +586,7 @@ def page_evidence():
                              column_config={"Link": st.column_config.LinkColumn(display_text="open ↗"),
                                             "Excerpt": st.column_config.TextColumn(width="large")})
     pager("pg_evidence", titles, where="bottom")
+    flow_nav("evidence")
 
 
 # =========================================================================== PAGE: How to use
@@ -713,12 +736,13 @@ def page_test():
         fig.update_xaxes(tickprefix="$", tickformat="~s")
         chart(fig, 70 + 34 * len(top))
         st.caption("Pink: TAM with that one input at its low end. Aqua: at its high end. Everything else stays at the base case.")
-    next_step(PAGES["evidence"], "Next: check the evidence")
+    flow_nav("test")
 
 
 # =========================================================================== PAGE: AI analyst
 def page_analyst():
     header("AI analyst", "Explains and challenges the current estimate. The engine does all the maths.")
+    flow_nav("analyst", "Where you are")
     market_line()
     answer_strip()
     pack, res, pid = M["pack"], M["res"], M["pid"]
