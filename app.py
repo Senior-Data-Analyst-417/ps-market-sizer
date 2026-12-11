@@ -700,7 +700,7 @@ def page_help():
                 ss.ai_test = ai.test_connection()
         if ss.ai_test is not None:
             if not ss.ai_test:
-                st.warning("No AI key is set, so the app uses offline rules. Add GITHUB_TOKEN in the app's secrets.")
+                st.warning("No AI key is set, so the app uses offline rules. Add GROQ_API_KEY in the app's secrets (free at console.groq.com).")
             for t in ss.ai_test:
                 (st.success if t["ok"] else st.error)(f"**{t['provider']}** ({t['model']}): {t['detail']}")
         if ai.LAST_ERRORS:

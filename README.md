@@ -59,7 +59,7 @@ Run the checks: `python -m pytest -q` (14 tests: the engine against hand calcula
 1. Push this folder to a GitHub repository.
 2. Go to **share.streamlit.io**, sign in with GitHub, then click **Create app → Deploy a public app from GitHub**.
 3. Choose your repository, branch `main`, main file `app.py`. Under **Advanced settings**, pick Python 3.12.
-4. In **Advanced settings → Secrets**, paste `GITHUB_TOKEN = "github_pat_..."`.
+4. In **Advanced settings → Secrets**, paste `GROQ_API_KEY = "gsk_..."` (free key from console.groq.com).
 5. Click **Deploy**. You get a link like `https://ps-market-sizer.streamlit.app`.
 
 ## 5. AI providers (free, no paid keys)
@@ -69,10 +69,11 @@ The app tries the providers in this order and uses the first one that answers. I
 | Order | Provider | Secret name | Cost |
 |---|---|---|---|
 | 1 | Company endpoint, e.g. Azure OpenAI | `CUSTOM_AI_BASE_URL`, `CUSTOM_AI_KEY` | company |
-| 2 | GitHub Models | `GITHUB_TOKEN` (fine-grained token, *Models: read*) | free, rate-limited |
-| 3 | Groq | `GROQ_API_KEY` | free tier |
-| 4 | Google Gemini | `GEMINI_API_KEY` | free tier |
-| 5 | Offline rules | none | free |
+| 2 | Groq (recommended) | `GROQ_API_KEY` | free tier, no card |
+| 3 | Google Gemini | `GEMINI_API_KEY` | free tier |
+| 4 | Offline rules | none | free |
+
+GitHub Models is not used: GitHub retired it on 30 July 2026.
 
 **Live research** uses the World Bank API and Wikipedia, which need no key. For whole-web search, add a free `TAVILY_API_KEY`.
 
@@ -82,7 +83,7 @@ A researched number is labelled *Sourced* only if both of these hold:
 
 Anything else is labelled an *Assumption*.
 
-Model names can be changed with `GITHUB_MODEL`, `GROQ_MODEL`, `GEMINI_MODEL` and `CUSTOM_AI_MODEL`.
+Model names can be changed with `GROQ_MODEL`, `GEMINI_MODEL` and `CUSTOM_AI_MODEL`.
 
 **Guardrails:**
 - The AI only sees the model's own inputs and sources.

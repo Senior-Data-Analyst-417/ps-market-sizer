@@ -1,10 +1,11 @@
 """AI layer: reads questions, explains, challenges and drafts. It never does the maths.
 
 Provider chain (first one with a key wins, the next is tried if a call fails):
-    1. GitHub Models  - free with a GitHub account (token with models:read)
-    2. Groq           - free tier, no card
+    1. Company endpoint (optional, e.g. Azure OpenAI / Azure AI Foundry)
+    2. Groq           - free tier, no card (recommended)
     3. Google Gemini  - free tier
     4. Offline rules  - always works, no key, so the demo never breaks
+    (GitHub Models was retired by GitHub on 30 July 2026, so it is no longer used.)
 
 All providers speak the OpenAI chat format, so one client handles all of them.
 Keys come from Streamlit secrets or environment variables, never from the code.
@@ -21,8 +22,6 @@ PROVIDERS = [
     # Optional first choice: any OpenAI-compatible endpoint, e.g. your company's Azure OpenAI
     # (base url like https://<resource>.openai.azure.com/openai/v1/). Set CUSTOM_AI_BASE_URL too.
     ("Company AI endpoint", "CUSTOM_AI_KEY", None, "gpt-4.1-mini", "CUSTOM_AI_MODEL"),
-    ("GitHub Models", "GITHUB_TOKEN", "https://models.github.ai/inference", "openai/gpt-4.1-mini", "GITHUB_MODEL"),
-    ("GitHub Models (backup endpoint)", "GITHUB_TOKEN", "https://models.inference.ai.azure.com", "gpt-4o-mini", "GITHUB_LEGACY_MODEL"),
     ("Groq", "GROQ_API_KEY", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile", "GROQ_MODEL"),
     ("Google Gemini", "GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-flash-latest", "GEMINI_MODEL"),
 ]
@@ -83,18 +82,32 @@ def _post(name: str, key: str, url: str, model: str, messages: list[dict], json_
     payload = {"model": model, "messages": messages, "max_tokens": max_tokens, "temperature": temperature}
     if json_mode:
         payload["response_format"] = {"type": "json_object"}
-    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json"}
-    r = requests.post(url.rstrip("/") + "/chat/completions", headers=headers, json=payload, timeout=45)
+    headers = {"Authorization": f"Bearer {key}", "Content-Type": "application/json", "Accept": "application/json"}
+    if "github.ai" in url:
+        headers.update({"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"})
+
+    def send(body):
+        # Follow redirects by hand: a plain redirect would turn the POST into a GET and lose the request.
+        target = url.rstrip("/") + "/chat/completions"
+        for _ in range(4):
+            resp = requests.post(target, headers=headers, json=body, timeout=45, allow_redirects=False)
+            if resp.status_code in (301, 302, 303, 307, 308) and resp.headers.get("Location"):
+                target = requests.compat.urljoin(target, resp.headers["Location"])
+                continue
+            return resp
+        return resp
+
+    r = send(payload)
     if r.status_code == 400 and json_mode:  # some models refuse response_format: retry without it
         payload.pop("response_format")
-        r = requests.post(url.rstrip("/") + "/chat/completions", headers=headers, json=payload, timeout=45)
+        r = send(payload)
     if r.status_code != 200:
         raise RuntimeError(f"HTTP {r.status_code}: {r.text[:180]}")
     try:
         data = r.json()
         content = data["choices"][0]["message"]["content"]
     except Exception:
-        raise RuntimeError(f"unexpected reply: {r.text[:180]}")
+        raise RuntimeError(f"unexpected reply (HTTP {r.status_code}, {r.headers.get('content-type', '?')}): {r.text[:160]}")
     if not content:
         raise RuntimeError("empty reply (possibly filtered)")
     return content
