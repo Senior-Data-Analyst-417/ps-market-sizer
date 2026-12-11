@@ -157,7 +157,7 @@ def complete(messages: list[dict], json_mode: bool = False, max_tokens: int = 80
         try:
             t0 = time.time()
             text = _post(name, key, url, model, messages, json_mode, max_tokens, temperature)
-            return text, f"{name} · {model} · {time.time() - t0:.1f}s"
+            return text, f"{name} · {_MODEL_FIX.get(url, model)} · {time.time() - t0:.1f}s"
         except Exception as e:  # try the next provider
             errors.append(f"{name}: {str(e)[:200]}")
     LAST_ERRORS[:] = errors

@@ -21,7 +21,8 @@ import requests
 
 from . import ai
 
-UA = {"User-Agent": "PS-Market-Sizer/1.0 (Prism Sprint prototype; contact via GitHub)"}
+UA = {"User-Agent": "PS-Market-Sizer/1.1 (https://github.com/Senior-Data-Analyst-417/ps-market-sizer; research prototype)"}
+RESTC_API = os.environ.get("RESTC_API", "https://restcountries.com/v3.1")
 WB_API = os.environ.get("WB_API", "https://api.worldbank.org/v2")
 WIKI_API = os.environ.get("WIKI_API", "https://en.wikipedia.org/w/api.php")
 TAVILY_API = os.environ.get("TAVILY_API", "https://api.tavily.com/search")
@@ -60,10 +61,35 @@ class Evidence:
         return next((e for e in self.items if e["id"] == eid), None)
 
 
-def _get(url, params=None, timeout=15):
-    r = requests.get(url, params=params, headers=UA, timeout=timeout)
-    r.raise_for_status()
-    return r.json()
+def _get(url, params=None, timeout=30, tries=2):
+    """GET JSON with one patient retry (public APIs can be slow or rate-limited from shared cloud hosts)."""
+    import time as _t
+    last = None
+    for i in range(tries):
+        try:
+            r = requests.get(url, params=params, headers=UA, timeout=timeout)
+            if r.status_code == 429 and i + 1 < tries:
+                _t.sleep(3)
+                continue
+            r.raise_for_status()
+            return r.json()
+        except requests.RequestException as e:
+            last = e
+            if i + 1 < tries:
+                _t.sleep(2)
+    raise last
+
+
+def population_fallback(country: dict, ev: Evidence) -> dict | None:
+    """Total population from REST Countries when the World Bank API is unreachable."""
+    data = _get(f"{RESTC_API}/alpha/{country['id']}", {"fields": "name,population"}, timeout=20)
+    row = data[0] if isinstance(data, list) else data
+    if not row.get("population"):
+        return None
+    url = f"https://restcountries.com/v3.1/alpha/{country['id']}"
+    txt = f"Population of {row['name']['common']}: {row['population']:,}"
+    return ev.add("REST Countries", f"REST Countries: population of {row['name']['common']}", url, txt,
+                  published="latest", value=float(row["population"]))
 
 
 _COUNTRIES: dict | None = None
@@ -97,7 +123,7 @@ def wb_indicator(country: dict, code: str, ev: Evidence) -> dict | None:
                   url, txt, published=str(row["date"]), value=float(row["value"]))
 
 
-def wiki_search(query: str, ev: Evidence, n: int = 2) -> list[dict]:
+def wiki_search(query: str, ev: Evidence, n: int = 1) -> list[dict]:
     data = _get(WIKI_API, {"action": "query", "list": "search", "srsearch": query, "format": "json", "srlimit": n})
     out = []
     for hit in data.get("query", {}).get("search", [])[:n]:
@@ -230,7 +256,18 @@ def research_market(service: str, geography: str, customers: str = "", base_year
                     step(f"Counted '{seg.get('name')}': {e['title']} = {e['value']:,.0f}" + (f" × {share:.0%}" if share != 1 else ""))
                     continue
             except Exception as ex:
-                step(f"World Bank fetch failed for {c.get('indicator')}: {str(ex)[:60]}")
+                step(f"World Bank fetch failed for {c.get('indicator')}: {type(ex).__name__}")
+            if c.get("indicator", "").startswith(("SP.POP", "SP.URB", "SL.TLF")):
+                try:
+                    e = population_fallback(country, ev)
+                    if e:
+                        share = float(c.get("share_of_indicator", 1) or 1)
+                        seg_counts[sid] = {"value": e["value"] * share, "evidence": e, "share": share, "proxy": True}
+                        step(f"Used total population from REST Countries instead: {e['value']:,.0f}" +
+                             (f" × {share:.0%}" if share != 1 else ""))
+                        continue
+                except Exception as ex2:
+                    step(f"Population backup failed: {type(ex2).__name__}")
         q = c.get("query") or f"number of {seg.get('name')} in {geography}"
         seg["_hits"] = [h["id"] for h in search(q, ev, log)]
     price_hits = [h["id"] for h in search(plan.get("price_query") or f"{service} price {geography}", ev, log)]
@@ -242,7 +279,8 @@ def research_market(service: str, geography: str, customers: str = "", base_year
     needs = [{"key": f"count.{s['id']}", "what": f"number of {s.get('name')} ({plan.get('buyer_name', 'buyers')}) in {geography}"}
              for s in plan.get("segments", [])[:3] if s["id"] not in seg_counts]
     needs.append({"key": "price", "what": f"typical price per {plan.get('unit_name', 'unit')} of {service} in {geography}, in USD"})
-    texts = [{"id": e["id"], "title": e["title"], "text": e["text"][:1500]} for e in ev.items if e["kind"] != "World Bank"][:7]
+    texts = [{"id": e["id"], "title": e["title"], "text": e["text"][:1500]} for e in ev.items
+             if e["kind"] not in ("World Bank", "REST Countries")][:7]
     found = {}
     if texts:
         ext_prompt = (
@@ -297,7 +335,7 @@ def build_pack(service, geography, base_year, plan, seg_counts, verified, ev) ->
         sid = f"R{len(used) + 1}" if e["id"] not in used else used[e["id"]]["id"]
         used.setdefault(e["id"], {"id": sid, "title": e["title"], "publisher": e["kind"], "url": e["url"],
                                   "published": e["published"] or "n/a", "accessed": e["accessed"],
-                                  "fact": e["text"][:160] if e["kind"] == "World Bank" else ""})
+                                  "fact": e["text"][:160] if e["kind"] in ("World Bank", "REST Countries") else ""})
         return used[e["id"]]["id"]
 
     unit = plan.get("unit_name") or "unit"
@@ -309,8 +347,10 @@ def build_pack(service, geography, base_year, plan, seg_counts, verified, ev) ->
         if sid in seg_counts:
             c = seg_counts[sid]
             count = {"label": f"{s.get('name')}: number of {buyer}", "value": c["value"], "low": c["value"], "high": c["value"],
-                     "unit": buyer, "type": "sourced" if c["share"] == 1 else "derived", "source_id": src(c["evidence"]),
-                     "note": f"{c['evidence']['title']}" + (f" × {c['share']:.0%} (AI-chosen share: check it)" if c["share"] != 1 else "")}
+                     "unit": buyer, "type": "proxy" if c.get("proxy") else ("sourced" if c["share"] == 1 else "derived"),
+                     "source_id": src(c["evidence"]),
+                     "note": f"{c['evidence']['title']}" + (f" × {c['share']:.0%} (AI-chosen share: check it)" if c["share"] != 1 else "")
+                     + (" Total population used because the World Bank was unreachable." if c.get("proxy") else "")}
         elif f"count.{sid}" in verified:
             v = verified[f"count.{sid}"]
             sid_src = src(v["evidence"])
@@ -341,7 +381,7 @@ def build_pack(service, geography, base_year, plan, seg_counts, verified, ev) ->
                  "type": "assumption", "source_id": None, "note": "AI estimate: no verifiable price found. Check it."}
     # context sources (Wikipedia/web pages read but not used for a number) are listed too
     for e in ev.items:
-        if e["id"] not in used and e["kind"] != "World Bank":
+        if e["id"] not in used and e["kind"] not in ("World Bank", "REST Countries"):
             src(e)
     slug = re.sub(r"[^a-z0-9]+", "-", f"{service}-{geography}".lower()).strip("-")[:40]
     pack = {
