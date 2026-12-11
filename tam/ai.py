@@ -107,6 +107,8 @@ def _post(name: str, key: str, url: str, model: str, messages: list[dict], json_
         headers.update({"Accept": "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28"})
 
     def send(body):
+        if "gpt-oss" in str(body.get("model", "")) and "groq" in url:
+            body = {**body, "reasoning_effort": "low"}  # keep reasoning short so the answer fits
         # Follow redirects by hand: a plain redirect would turn the POST into a GET and lose the request.
         target = url.rstrip("/") + "/chat/completions"
         for _ in range(4):
@@ -168,10 +170,10 @@ def test_connection() -> list[dict]:
     for name, key, url, model in configured():
         t0 = time.time()
         try:
-            text = _post(name, key, url, model, [{"role": "user", "content": "Reply with the single word OK."}], False, 5, 0)
+            text = _post(name, key, url, model, [{"role": "user", "content": "Reply with the single word OK."}], False, 400, 0)
             out.append({"provider": name, "model": _MODEL_FIX.get(url, model), "ok": True, "detail": f"answered '{text.strip()[:20]}' in {time.time() - t0:.1f}s"})
         except Exception as e:
-            out.append({"provider": name, "model": model, "ok": False, "detail": str(e)[:300]})
+            out.append({"provider": name, "model": _MODEL_FIX.get(url, model), "ok": False, "detail": str(e)[:300]})
     return out
 
 
