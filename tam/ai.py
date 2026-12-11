@@ -26,7 +26,6 @@ PROVIDERS = [
     ("Google Gemini", "GEMINI_API_KEY", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-flash-latest", "GEMINI_MODEL"),
     # No sign-up, no personal key (open-source community services; only public market data is sent).
     # Turn them off with NO_SIGNUP_AI = "off" in the app's secrets.
-    ("LLM7 (no sign-up)", "@nosignup:unused", "https://api.llm7.io/v1", "gpt-4.1-nano-2025-04-14", "LLM7_MODEL"),
     ("Pollinations (no sign-up)", "@nosignup:none", "https://text.pollinations.ai", "openai", "POLLINATIONS_MODEL"),
 ]
 LAST_ERRORS: list[str] = []
