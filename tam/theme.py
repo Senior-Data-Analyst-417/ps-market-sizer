@@ -119,7 +119,9 @@ div.stButton > button:hover, div.stDownloadButton > button:hover {{ transform: t
 .st-key-sugs button:hover {{ border-color: {AQUA}; background: {MINT}; color: {TEAL}; }}
 [class*="st-key-pager_"] button {{ min-height: 34px; padding: 2px 6px; }}
 [class*="st-key-pager_"] {{ margin: 4px 0 8px; }}
-.pager-title {{ padding-top: 7px; color: {NAVY}; font-size: 0.95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+.pager-title {{ padding: 2px 0 6px; color: {NAVY}; font-size: 0.95rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+.ask {{ font-size: 1.1rem; color: {NAVY}; font-weight: 600; margin: 2px 0 10px; }}
+.st-key-clarify {{ border-color: {AQUA} !important; background: #fff; animation: psFadeUp .4s ease-out both; }}
 .chart-note {{ color: #4A6272; font-size: 0.9rem; margin-bottom: 6px; }}
 .lib-title {{ font-weight: 700; color: {NAVY}; font-size: 1rem; }}
 .lib-tam {{ color: {TEAL}; font-size: 1.5rem; font-weight: 800; margin: 2px 0; }}

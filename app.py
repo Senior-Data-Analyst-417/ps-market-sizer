@@ -166,15 +166,15 @@ def pager(key: str, titles: list[str], where: str = "top") -> int:
     def go(k):
         ss[key] = max(0, min(n - 1, k))
 
+    if where == "top":
+        st.markdown(f"<div class='pager-title'>{i + 1} of {n} · <b>{titles[i]}</b></div>", unsafe_allow_html=True)
     box = st.container(key=f"pager_{key}_{where}")
-    cols = box.columns([0.9] + [0.42] * n + [0.9, 7], gap="small")
+    cols = box.columns([1.3] + [0.75] * n + [1.3, max(1.0, 9 - n)], gap="small")
     cols[0].button("◀ Prev", key=f"{key}_{where}_prev", on_click=go, args=(i - 1,), disabled=i == 0, width="stretch")
     for j in range(n):
         cols[j + 1].button(str(j + 1), key=f"{key}_{where}_{j}", on_click=go, args=(j,), width="stretch",
                            type="primary" if j == i else "secondary", help=titles[j])
     cols[n + 1].button("Next ▶", key=f"{key}_{where}_next", on_click=go, args=(i + 1,), disabled=i == n - 1, width="stretch")
-    if where == "top":
-        cols[n + 2].markdown(f"<div class='pager-title'>{i + 1} of {n} · <b>{titles[i]}</b></div>", unsafe_allow_html=True)
     return i
 
 
@@ -186,8 +186,10 @@ SUGGESTIONS = [
 ]
 
 
-def run_agent(q: str):
-    """Question -> ready-made market, or a fresh library entry, or live research."""
+def run_agent(q: str, clarified: bool = False):
+    """Question -> ready-made market, or a fresh library entry, or live research.
+
+    Broad questions ('passenger vehicles') get a follow-up question with narrower choices first."""
     with st.status("The agent is working on your question...", expanded=True) as box:
         box.write("Reading your question")
         parsed = ai.parse_question(q, catalogue(_packs()))
@@ -202,6 +204,13 @@ def run_agent(q: str):
         if not svc or not geo:
             box.update(label="I need a little more detail", state="error", expanded=False)
             ss.agent_result = {"kind": "need", "svc": svc, "geo": geo}
+            return
+        opts = [str(o).strip() for o in (parsed.get("options") or []) if str(o).strip()][:4]
+        if parsed.get("needs_clarification") and opts and not clarified:
+            box.update(label="One quick question before I research", state="complete", expanded=False)
+            ss.agent_result = {"kind": "clarify", "svc": svc, "geo": geo, "cust": parsed.get("customer_text", ""),
+                               "question": parsed.get("clarify_question") or f"Which part of the {svc} market do you mean?",
+                               "options": opts}
             return
         box.write(f"Looking for **{svc}** in **{geo}** in the market library")
         hit = cache.find(svc, geo)
@@ -220,7 +229,8 @@ def run_agent(q: str):
             return
         p = result["pack"]
         tam = engine.run(p)["bottom_up"]["tam"]
-        cache.save(svc, geo, p, tam)
+        if tam > 0:  # only keep complete results in the shared library
+            cache.save(svc, geo, p, tam)
         ss.custom_packs[p["id"]] = p
         PACKS[p["id"]] = p
         set_market(p["id"])
@@ -252,9 +262,29 @@ def page_agent():
         else:
             run_agent(q.strip())
             st.rerun()
+    follow = ss.pop("agent_go", None)
+    if follow:
+        run_agent(follow, clarified=True)
+        st.rerun()
 
     r = ss.get("agent_result")
     if not r:
+        return
+    if r["kind"] == "clarify":
+        def pick(text):
+            ss.agent_q = text
+            ss.agent_go = text
+
+        cust = f" for {r['cust']}" if r.get("cust") else ""
+        with st.container(border=True, key="clarify"):
+            st.markdown(f"<div class='ask'>🤖 {r['question']}</div>", unsafe_allow_html=True)
+            choices = r["options"] + [f"The whole {r['svc']} market (all types)"]
+            cols = st.columns(len(choices), gap="small")
+            for c, o in zip(cols, choices):
+                text = (f"Annual TAM of {r['svc']} (all types combined){cust} in {r['geo']}" if o.startswith("The whole")
+                        else f"Annual TAM of {o}{cust} in {r['geo']}")
+                c.button(o, key=f"opt_{o}", on_click=pick, args=(text,), width="stretch",
+                         type="primary" if o.startswith("The whole") else "secondary")
         return
     if r["kind"] == "need":
         missing = " and ".join(x for x, v in (("the product or service", r["svc"]), ("the country", r["geo"])) if not v)
@@ -278,6 +308,9 @@ def page_agent():
 <div class='sentence'>Total addressable market for <b>{p['service'].lower()}</b> in <b>{p['geography']}</b> ({p['base_year']}).
 Most likely between <b>{money(mc['p10'], cur)}</b> and <b>{money(mc['p90'], cur)}</b>. {n_src} input(s) come from public sources;
 the rest are labelled assumptions you can change.</div></div>""", unsafe_allow_html=True)
+    if bu["tam"] <= 0:
+        st.warning("Some inputs could not be found, so the TAM can't be calculated yet. Open **Adjust the assumptions** "
+                   "and fill in the pink 'Missing' boxes, or ask again with a more specific product.")
     c1, c2, c3 = st.columns(3)
     c1.page_link(PAGES["answer"], label="See the full answer", icon="➡️")
     c2.page_link(PAGES["evidence"], label="Check the evidence and links", icon="🔍")

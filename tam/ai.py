@@ -267,6 +267,11 @@ def parse_question(q: str, catalogue: list[dict]) -> dict:
         "\"base_year\": int (default 2025), "
         "\"pack_id\": the id of the pack whose service AND geography both match, or null if none matches, "
         "\"segments\": [segment names copied exactly from that pack that the question targets; all if none named; [] if pack_id is null], "
+        "\"needs_clarification\": true ONLY if pack_id is null and the product is a broad category whose parts have clearly different "
+        "buyers or prices (e.g. 'passenger vehicles' covers cars, SUVs, two-wheelers; 'beverages' covers tea, coffee, soft drinks); "
+        "false if it is already specific (e.g. 'tea biscuits', 'electric scooters'), "
+        "\"clarify_question\": if needs_clarification, one short friendly question asking which part they mean, "
+        "\"options\": if needs_clarification, 3 or 4 narrower products as short noun phrases (e.g. 'passenger cars', 'two-wheelers'), else [], "
         "\"reasoning\": one plain sentence}"
     )
     try:

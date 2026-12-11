@@ -212,18 +212,27 @@ def research_market(service: str, geography: str, customers: str = "", base_year
     step(f"Planning how to size '{service}' in {geography}...")
     plan_prompt = (
         f"Plan a bottom-up annual TAM for '{service}' in '{geography}'" + (f" for customers: {customers}" if customers else "") +
-        f", base year {base_year}. TAM = sum over segments of (buyers x share that buys x units per buyer per year) x price per unit.\n"
+        f", base year {base_year}. TAM = sum over segments of (buyers x share that buys in a year x units per purchasing buyer per year) "
+        "x price per unit.\n"
         f"Allowed World Bank indicators for counting buyers: {json.dumps(WB_INDICATORS)}\n"
-        "Reply as JSON: {\"service_definition\": one precise sentence, \"unit_name\": the unit bought (e.g. 'kg', 'packs', 'FTE', 'subscriptions'), "
+        "RULES: (1) World Bank population indicators count PEOPLE. If the buyers are households, convert with share_of_indicator "
+        "(for example 1 / average household size, about 0.23 for India, 0.4 for the UK). "
+        "(2) buy_share is the share of those buyers who buy in a typical year: small for durable goods (cars about 0.01 to 0.05), "
+        "large for everyday goods. Never 0. "
+        "(3) units_per_buyer is how many units each PURCHASING buyer buys per year: at least 1 for durable goods "
+        "(a car buyer buys 1 car), more for everyday goods (packs of biscuits: 20 to 100). Never 0. "
+        "(4) Prices are in USD and greater than 0. "
+        "(5) Segments must not overlap (e.g. urban vs rural, not urban vs all adults).\n"
+        "Reply as JSON: {\"service_definition\": one precise sentence, \"unit_name\": the unit bought, plural (e.g. 'cars', 'packs', 'subscriptions'), "
         "\"buyer_name\": who buys (e.g. 'people', 'households', 'firms'), "
         "\"segments\": [1 to 3 items: {\"id\": short slug, \"name\": segment name, "
-        "\"count\": {\"type\": \"worldbank\", \"indicator\": one allowed code, \"share_of_indicator\": decimal share of that indicator that is in this segment (1 if all)} "
-        "OR {\"type\": \"search\", \"query\": a web search query that would find the number of buyers}. Prefer a World Bank "
-        "indicator times a share whenever one fits (for example urban population x share), because it is official and dated, "
-        "\"buy_share\": [low, base, high] decimals, \"units_per_buyer\": [low, base, high] units per buyer per year}], "
+        "\"count\": {\"type\": \"worldbank\", \"indicator\": one allowed code, \"share_of_indicator\": decimal share of that indicator that "
+        "becomes this segment's buyers} OR {\"type\": \"search\", \"query\": a web search query that would find the number of buyers}. "
+        "Prefer a World Bank indicator times a share whenever one fits, because it is official and dated, "
+        "\"buy_share\": [low, base, high] decimals above 0, \"units_per_buyer\": [low, base, high] numbers above 0}], "
         "\"price_query\": a web search query to find the typical price per unit in this country, "
         "\"price_guess_usd\": [low, base, high] price per unit in USD, "
-        "\"context_queries\": [1 or 2 queries for market reports or consumption statistics]}. "
+        "\"context_queries\": [1 or 2 queries for market reports or sales statistics]}. "
         "Do not state any market size."
     )
     try:
@@ -324,9 +333,17 @@ def research_market(service: str, geography: str, customers: str = "", base_year
 
 
 def _rng(x, default):
+    """[low, base, high] from the AI, with zeros and negatives repaired (a zero would wipe out the TAM)."""
     try:
-        lo, v, hi = sorted(float(a) for a in x)
-        return lo, v, hi
+        vals = [float(a) for a in (x if isinstance(x, (list, tuple)) else [x])]
+        pos = sorted(v for v in vals if v > 0)
+        if not pos:
+            return default
+        if len(pos) == 1:
+            return pos[0] * 0.5, pos[0], pos[0] * 1.5
+        lo, hi = pos[0], pos[-1]
+        mid = pos[len(pos) // 2] if len(pos) == 3 else (lo + hi) / 2
+        return lo, mid, hi
     except Exception:
         return default
 
@@ -364,24 +381,27 @@ def build_pack(service, geography, base_year, plan, seg_counts, verified, ev) ->
         else:
             count = {"label": f"{s.get('name')}: number of {buyer}", "value": None, "low": None, "high": None, "unit": buyer,
                      "type": "missing", "source_id": None, "note": "Missing: live research found no verifiable count. Add one."}
-        b_lo, b_v, b_hi = _rng(s.get("buy_share"), (0.1, 0.3, 0.5))
-        u_lo, u_v, u_hi = _rng(s.get("units_per_buyer"), (0.5, 1, 2))
+        b_lo, b_v, b_hi = _rng(s.get("buy_share"), (0.02, 0.1, 0.3))
+        u_lo, u_v, u_hi = _rng(s.get("units_per_buyer"), (1, 1, 2))
         segments.append({
             "id": sid, "name": str(s.get("name", sid))[:60], "count": count,
             "need_share": {"label": "Share that buys", "value": min(b_v, 1), "low": min(b_lo, 1), "high": min(b_hi, 1),
                            "unit": "share", "type": "assumption", "source_id": None, "note": "AI estimate: check it."},
             "fte_per_firm": {"label": f"{unit} per buyer per year", "value": u_v, "low": u_lo, "high": u_hi,
                              "unit": unit, "type": "assumption", "source_id": None, "note": "AI estimate: check it."}})
-    p_lo, p_v, p_hi = _rng(plan.get("price_guess_usd"), (1, 2, 3))
+    p_lo, p_v, p_hi = _rng(plan.get("price_guess_usd"), (None, None, None))
     if "price" in verified:
         v = verified["price"]
         sid_src = src(v["evidence"])
         used[v["evidence"]["id"]]["fact"] = v["quote"]
-        price = {"label": f"Price per {unit_one} (USD)", "value": v["value"], "low": min(p_lo, v["value"]), "high": max(p_hi, v["value"]),
+        price = {"label": f"Price per {unit_one} (USD)", "value": v["value"], "low": min(p_lo or v["value"], v["value"]), "high": max(p_hi or v["value"], v["value"]),
                  "unit": "USD", "type": "sourced", "source_id": sid_src, "note": f"Found by live research: “{v['quote']}”"}
-    else:
+    elif p_v:
         price = {"label": f"Price per {unit_one} (USD)", "value": p_v, "low": p_lo, "high": p_hi, "unit": "USD",
                  "type": "assumption", "source_id": None, "note": "AI estimate: no verifiable price found. Check it."}
+    else:
+        price = {"label": f"Price per {unit_one} (USD)", "value": None, "low": None, "high": None, "unit": "USD",
+                 "type": "missing", "source_id": None, "note": "Missing: enter a typical price per unit."}
     # context sources (Wikipedia/web pages read but not used for a number) are listed too
     for e in ev.items:
         if e["id"] not in used and e["kind"] not in ("World Bank", "REST Countries"):
