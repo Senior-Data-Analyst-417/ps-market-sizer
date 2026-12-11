@@ -343,8 +343,8 @@ def research_market(service: str, geography: str, customers: str = "", base_year
     pack = build_pack(service, geography, base_year, plan, seg_counts, verified, ev)
     try:
         calibrate(pack, plan, verified, service, geography, step)
-    except Exception:
-        step("Calibration skipped")
+    except Exception as ex:
+        step(f"Calibration skipped ({type(ex).__name__})")
     if ceiling:
         pack["spend_ceiling"] = {"value": ceiling["value"], "label": ceiling["title"], "url": ceiling["url"]}
     step("Done: the market is built and the TAM is calculated.")
@@ -405,17 +405,38 @@ def calibrate(pack: dict, plan: dict, verified: dict, service: str, geography: s
         step(f"Calibrated to a sourced figure: {target:,.0f} {unit} a year (the first guess implied {implied:,.0f})")
         return
     price = pack["shared"]["unit_price"]
-    ask = (f"Sense-check a market sizing for '{service}' in {geography}. The current assumptions imply {implied:,.0f} {unit} "
-           f"bought per year at {price['value']} USD each. From general knowledge, give your best estimate of the real yearly volume and "
-           "the typical price. Reply as JSON: {\"units_per_year\": number, \"price_usd\": number, \"basis\": one short sentence}.")
-    text, _ = ai.complete([{"role": "system", "content": ai.GUARDRAILS}, {"role": "user", "content": ask}],
-                          json_mode=True, max_tokens=500, temperature=0)
-    d = ai._json(text)
-    target, p_est = float(d.get("units_per_year") or 0), float(d.get("price_usd") or 0)
+    ask = (f"How many {unit} of '{service}' are bought per year in {geography}, and what is the typical price per unit in USD? "
+           "Use your general knowledge of industry sales statistics (for example national sales of the latest full year). "
+           "Give your single best estimate even if unsure. "
+           "Reply only as JSON: {\"units_per_year\": number, \"price_usd\": number, \"basis\": one short sentence naming the kind of statistic}.")
+    sysmsg = ("You are a market research analyst. Give realistic numeric estimates from general knowledge. "
+              "Do not include URLs. Answer only with the JSON asked for.")
+    d = {}
+    for jm in (True, False):
+        try:
+            text, _ = ai.complete([{"role": "system", "content": sysmsg}, {"role": "user", "content": ask}],
+                                  json_mode=jm, max_tokens=600, temperature=0)
+            d = ai._json(text)
+            if d.get("units_per_year"):
+                break
+        except Exception:
+            continue
+
+    def num(x):
+        try:
+            return float(str(x).replace(",", "").split()[0])
+        except Exception:
+            return 0.0
+    target, p_est = num(d.get("units_per_year")), num(d.get("price_usd"))
     basis = _URL_RE.sub("", str(d.get("basis", "")))[:160]
-    if target > 0 and not (0.5 <= target / implied <= 2):
+    if target <= 0:
+        step(f"Sense check on yearly volume not available this time; the model implies {implied:,.0f} {unit} a year. Check it.")
+    elif 0.67 <= target / implied <= 1.5:
+        step(f"Sense check passed: the model implies {implied:,.0f} {unit} a year, close to an AI benchmark of {target:,.0f}")
+    else:
         _scale_shares(pack, target / implied,
-                      f"AI benchmark, not from a source: about {target:,.0f} {unit} bought a year. {basis} Check it.", "assumption", None)
+                      f"Calibrated to an AI benchmark, not a source: about {target:,.0f} {unit} bought a year. {basis} Check it.",
+                      "assumption", None)
         step(f"Calibrated to an AI benchmark of about {target:,.0f} {unit} a year (the first guess implied {implied:,.0f}); labelled as an assumption")
     if price["type"] != "sourced" and p_est > 0 and price["value"] and not (0.67 <= p_est / price["value"] <= 1.5):
         price.update(value=p_est, low=p_est * 0.7, high=p_est * 1.3, type="assumption",
